@@ -241,9 +241,10 @@ function buildCtaStyleInstruction(style: CtaStyle, subjectInput: string): string
   }
 }
 
-const BLUEPRINT_DSL_SPEC = `
-PROGRAMMATIC VECTOR DRAWING DSL (Coordinate space: 1000x1000, center is (500, 500), keep drawing cleanly inside x=180..820, y=180..820):
+export const BLUEPRINT_DSL_SPEC = `
+PROGRAMMATIC VECTOR DRAWING DSL (Coordinate space: 1000x1000, center is (500, 500), keep drawing cleanly inside x=160..840, y=160..840):
 Available shape objects inside blueprint.stepGroups[].shapes:
+- {"type":"path","commands":[{"op":"M","x":380,"y":520},{"op":"Q","cx":360,"cy":720,"x":520,"y":780},{"op":"Q","cx":680,"cy":720,"x":620,"y":520},{"op":"Z"}],"fillColor":"#00BBF9","zOrder":"behind"}  // BEST for flowing hair, curved mermaid tails, fins, dresses, wings, crowns, hearts!
 - {"type":"circle","cx":500,"cy":400,"r":170,"fillColor":"#FF9F1C","zOrder":"front"}
 - {"type":"ellipse","cx":500,"cy":640,"rx":155,"ry":130,"rotationDeg":0,"fillColor":"#FF9F1C","zOrder":"behind"}
 - {"type":"roundRect","x":310,"y":320,"w":380,"h":56,"r":26,"fillColor":"#FF2A85","zOrder":"front"}
@@ -260,16 +261,16 @@ Available shape objects inside blueprint.stepGroups[].shapes:
 CRITICAL ART QUALITY & ZERO-OVERDRAW RULES:
 1. STRICT Z-ORDER LAYERING (NEVER let lines cut across foreground shapes!):
    - Every closed shape uses "zOrder": "behind" | "normal" | "front".
-   - Set Head / Lid / Foreground Paws to "zOrder":"front", Main Cup/Torso to "zOrder":"normal", and Body-behind-head / Ears / Wings / Straw / Tail to "zOrder":"behind".
+   - Set Head / Lid / Foreground Paws / Bangs to "zOrder":"front", Main Cup/Torso to "zOrder":"normal", and Flowing Back Hair / Body-behind-head / Ears / Wings / Straw / Tail to "zOrder":"behind".
    - Keep inner details strictly INSIDE the parent shape with >= 35px margin from outer walls.
 2. HIGH-CONTRAST VIBRANT KIDS COLOR PALETTE (NO WASHED-OUT PASTELS!):
-   - ALWAYS pick bold saturated high-contrast hex colors (#FFD60A, #FFCA3A, #FF9F1C, #FF7B00, #FF2A85, #FF2A6D, #EF233C, #00BBF9, #4CC900, #9B5DE5, #3D1808).
+   - ALWAYS pick bold saturated high-contrast hex colors (#FFD60A, #FFCA3A, #FF9F1C, #FF7B00, #FF2A85, #FF2A6D, #EF233C, #00BBF9, #4CC900, #9B5DE5, #3D1808, #FFB77B for warm skin).
    - Use contrasting colors between adjacent parts!
 3. 5-STEP KID-FRIENDLY PROGRESSION:
-   - Step 1: ONLY 1 to 2 clean starter geometric shapes.
-   - Step 2: Outer attachments with correct "zOrder" so ZERO lines overlap.
-   - Step 3: Symmetrical "kawaiiEye" pair + centered "kawaiiSmile".
-   - Step 4: 3-6 clean non-overlapping details.
+   - Step 1: ONLY 1 to 2 clean starter geometric shapes (head circle + body/tail base).
+   - Step 2: Outer attachments (hair, ears, wings, arms, tail fin, lid/straw) with correct "zOrder" so ZERO lines overlap.
+   - Step 3: Symmetrical "kawaiiEye" pair + centered "kawaiiSmile" cleanly inside the face.
+   - Step 4: 3-6 clean non-overlapping details (crown, shell top, scales, whiskers, pearls, spots, stripes).
    - Step 5: 2 bright rosy "blush" ovals + 2-3 bright "sparkle" accents.
 `;
 
@@ -355,6 +356,104 @@ Return ONLY valid JSON (no markdown fences) with this exact structure:
   }
 
   return sanitizeScriptPlan(parsed, userObjectInput, ctaStyle);
+}
+
+/**
+ * Phase 2 (After Gemini Vision verifies the finished drawing!):
+ * Takes the already-verified master drawing + its rendered PNG, and writes the synced 5-step
+ * kid-friendly narration, fresh non-monotonous aggressive CTA, and YouTube metadata!
+ */
+export async function buildTutorialPlanFromVerifiedDrawing(
+  rawInput: string,
+  englishSubject: string,
+  verifiedBlueprint: ShortsScriptPlan['blueprint'],
+  finalPngBase64?: string,
+  options?: { forcedCtaStyle?: CtaStyle; fetchImpl?: typeof fetch; apiKey?: string }
+): Promise<ShortsScriptPlan> {
+  const ctaStyle = options?.forcedCtaStyle ?? getNextCtaStyle();
+
+  const stepSummary = verifiedBlueprint.stepGroups
+    .map((g) => `Step ${g.stepNumber}: ${g.shapes.map((s) => s.type).join(', ')}`)
+    .join('\n');
+
+  const prompt = `You are a viral US YouTube Shorts scriptwriter for a cute kids drawing tutorial channel.
+We ALREADY generated and Vision-verified the finished drawing of: "${englishSubject}".
+
+Here is the verified 5-step drawing structure that will be animated line-by-line:
+${stepSummary}
+
+Task:
+Write an ultra-punchy 10-to-15-second American English narration script that matches each of those 5 drawing steps accurately!
+- TOTAL spoken words across hook + 5 step narrations + ctaLine MUST be strictly 30-40 words (so it fits 10-15s at fast squeaky speed!).
+- "hook": 5-7 words instant scroll-stopper.
+- "steps": EXACTLY 5 step entries (stepNumber 1..5), each with short uppercase "badgeText" (<= 20 chars) and 4-6 word "narration" matching what is actually drawn in that step.
+- FRESH, NON-MONOTONOUS AGGRESSIVE US CTA:
+  * Style: ${buildCtaStyleInstruction(ctaStyle, englishSubject)}
+  * "ctaLine": 9-13 punchy spoken words tailored specifically to "${englishSubject}".
+  * "ctaBannerText": 2-4 uppercase words + 1 emoji for the red Subscribe overlay button (unique & fresh!).
+  * "ctaCommentPrompt": 3-5 uppercase words + 1 emoji for the comment pill below (tailored to "${englishSubject}").
+- "youtubeMeta": viral US YT Shorts "title" (<70 chars with emoji), short "description", and 5-6 focused "hashtags".
+
+Return ONLY valid JSON:
+{
+  "englishSubject": "${englishSubject}",
+  "hook": "...",
+  "steps": [
+    {"stepNumber":1,"badgeText":"STEP 1: ...","narration":"...","visualFocus":"..."},
+    {"stepNumber":2,"badgeText":"STEP 2: ...","narration":"...","visualFocus":"..."},
+    {"stepNumber":3,"badgeText":"STEP 3: ...","narration":"...","visualFocus":"..."},
+    {"stepNumber":4,"badgeText":"STEP 4: ...","narration":"...","visualFocus":"..."},
+    {"stepNumber":5,"badgeText":"FINAL COLOR! ✨","narration":"...","visualFocus":"..."}
+  ],
+  "ctaLine": "...",
+  "ctaBannerText": "...",
+  "ctaCommentPrompt": "...",
+  "youtubeMeta": {
+    "title": "...",
+    "description": "...",
+    "hashtags": ["#howtodraw","#kawaiidrawing","#easydrawing","#drawingtutorial","#shorts"]
+  }
+}`;
+
+  const parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [
+    { text: prompt },
+  ];
+  if (finalPngBase64) {
+    parts.push({ inlineData: { mimeType: 'image/png', data: finalPngBase64 } });
+  }
+
+  const { data } = await callGeminiGenerateContent(
+    APP_CONFIG.models.text,
+    {
+      contents: [{ role: 'user', parts }],
+      generationConfig: {
+        temperature: 0.85,
+        responseMimeType: 'application/json',
+      },
+    },
+    { fetchImpl: options?.fetchImpl, apiKey: options?.apiKey }
+  );
+
+  const textPart = data.candidates?.[0]?.content?.parts?.find((p) => p.text)?.text;
+  if (!textPart) {
+    throw new Error('Gemini tidak mengembalikan narasi & metadata.');
+  }
+
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(textPart) as Record<string, unknown>;
+  } catch {
+    const cleaned = textPart.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+    parsed = JSON.parse(cleaned) as Record<string, unknown>;
+  }
+
+  const plan = sanitizeScriptPlan(parsed, rawInput, ctaStyle);
+  // Lock in the EXACT Vision-verified blueprint!
+  return {
+    ...plan,
+    englishSubject,
+    blueprint: verifiedBlueprint,
+  };
 }
 
 /**

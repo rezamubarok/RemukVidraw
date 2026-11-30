@@ -1,6 +1,7 @@
 import type {
   ShapeZOrder,
   VectorDrawingBlueprint,
+  VectorPathCommand,
   VectorPrimitive,
   VectorStepGroup,
 } from '../types/project';
@@ -263,6 +264,66 @@ function sampleRoundRect(x: number, y: number, w: number, h: number, rRaw = 24):
   return pts;
 }
 
+function samplePathCommands(commands: VectorPathCommand[]): {
+  points: Point2D[];
+  isClosed: boolean;
+} {
+  const out: Point2D[] = [];
+  let cur: Point2D = { x: 500, y: 500 };
+  let start: Point2D | null = null;
+  let isClosed = false;
+
+  for (const cmd of commands) {
+    if (cmd.op === 'M') {
+      cur = { x: cmd.x, y: cmd.y };
+      if (!start) start = { ...cur };
+      out.push({ ...cur });
+    } else if (cmd.op === 'L') {
+      const next = { x: cmd.x, y: cmd.y };
+      const segs = Math.max(3, Math.ceil(dist(cur, next) / 14));
+      for (let i = 1; i <= segs; i++) {
+        const t = i / segs;
+        out.push({ x: cur.x + (next.x - cur.x) * t, y: cur.y + (next.y - cur.y) * t });
+      }
+      cur = next;
+    } else if (cmd.op === 'Q') {
+      const seg = sampleQuad(cur.x, cur.y, cmd.cx, cmd.cy, cmd.x, cmd.y, 20);
+      out.push(...seg.slice(1));
+      cur = { x: cmd.x, y: cmd.y };
+    } else if (cmd.op === 'C') {
+      const seg = sampleCubic(
+        cur.x,
+        cur.y,
+        cmd.cx1,
+        cmd.cy1,
+        cmd.cx2,
+        cmd.cy2,
+        cmd.x,
+        cmd.y,
+        24
+      );
+      out.push(...seg.slice(1));
+      cur = { x: cmd.x, y: cmd.y };
+    } else if (cmd.op === 'Z' && start) {
+      if (dist(cur, start) > 2) {
+        const segs = Math.max(3, Math.ceil(dist(cur, start) / 14));
+        for (let i = 1; i <= segs; i++) {
+          const t = i / segs;
+          out.push({ x: cur.x + (start.x - cur.x) * t, y: cur.y + (start.y - cur.y) * t });
+        }
+      }
+      cur = { ...start };
+      isClosed = true;
+    }
+  }
+
+  if (!isClosed && out.length > 8 && dist(out[0], out[out.length - 1]) < 16) {
+    isClosed = true;
+  }
+
+  return { points: out, isClosed };
+}
+
 function samplePolygon(
   rawPts: Array<[number, number]>,
   close = true,
@@ -508,7 +569,26 @@ export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): Compi
       // Stage 1-2: behind(0), normal(1), front(2) | Stage 3 (face): 3 | Stage 4 (details): 4 (unless 'behind')
       const defaultRank = stage === 3 ? 3 : stage === 4 ? 4 : 1;
 
-      if (sh.type === 'circle') {
+      if (sh.type === 'path') {
+        const zRank = zOrderToRank(sh.zOrder, defaultRank);
+        const { points: pts, isClosed } = samplePathCommands(sh.commands);
+        if (pts.length >= 2) {
+          const fillId = sh.fillColor
+            ? pushColorFill(isClosed ? pts : [...pts, { ...pts[0] }], sh.fillColor, zRank)
+            : undefined;
+          strokes.push({
+            id: nextStrokeId++,
+            stage,
+            points: pts,
+            length: polyLength(pts),
+            strokeColor: sh.strokeColor || '#0F172A',
+            lineWidth: sh.lineWidth || 13,
+            occludeClosed: Boolean(isClosed || sh.fillColor),
+            zRank,
+            linkedFillId: fillId,
+          });
+        }
+      } else if (sh.type === 'circle') {
         const zRank = zOrderToRank(sh.zOrder, defaultRank);
         const pts = sampleCircle(sh.cx, sh.cy, Math.max(4, sh.r));
         const fillId = pushColorFill(pts, sh.fillColor, zRank);
@@ -1265,6 +1345,23 @@ export function renderBlueprintStageThumbnails(drawing: CompiledVectorDrawing): 
 }
 
 /**
+ * Renders the finished colored vector drawing onto a clean 512x512 white PNG (base64)
+ * so Gemini Multimodal Vision can visually inspect and verify likeness before generating the video!
+ */
+export function renderCompiledFinalPngBase64(drawing: CompiledVectorDrawing, size = 512): string {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (!ctx) return '';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, size, size);
+  renderProgrammaticVectorStage(ctx, drawing, 'final', 1, 20, 20, size - 40, 0);
+  const dataUrl = c.toDataURL('image/png');
+  return dataUrl.split(',')[1] || '';
+}
+
+/**
  * High-contrast, kid-friendly, ZERO-OVERDRAW built-in demo blueprints (proper behind/normal/front layering!).
  */
 export function getDemoVectorBlueprint(subject: string): VectorDrawingBlueprint {
@@ -1578,6 +1675,38 @@ export function sanitizeVectorBlueprint(
     const zOrder = parseZ(s.zOrder);
 
     switch (type) {
+      case 'path': {
+        const rawCmds = Array.isArray(s.commands) ? s.commands : [];
+        const commands: VectorPathCommand[] = [];
+        for (const c of rawCmds) {
+          if (!c || typeof c !== 'object') continue;
+          const co = c as Record<string, unknown>;
+          const op = String(co.op || '').toUpperCase();
+          if (op === 'M') commands.push({ op: 'M', x: num(co.x, 500), y: num(co.y, 500) });
+          else if (op === 'L') commands.push({ op: 'L', x: num(co.x, 500), y: num(co.y, 500) });
+          else if (op === 'Q') {
+            commands.push({
+              op: 'Q',
+              cx: num(co.cx, 500),
+              cy: num(co.cy, 500),
+              x: num(co.x, 500),
+              y: num(co.y, 500),
+            });
+          } else if (op === 'C') {
+            commands.push({
+              op: 'C',
+              cx1: num(co.cx1, 500),
+              cy1: num(co.cy1, 500),
+              cx2: num(co.cx2, 500),
+              cy2: num(co.cy2, 500),
+              x: num(co.x, 500),
+              y: num(co.y, 500),
+            });
+          } else if (op === 'Z') commands.push({ op: 'Z' });
+        }
+        if (commands.length < 2) return null;
+        return { type: 'path', commands, fillColor, strokeColor, lineWidth, zOrder };
+      }
       case 'circle':
         return {
           type: 'circle',

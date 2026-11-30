@@ -77,4 +77,43 @@ describe('vectorDrawingEngine', () => {
     expect(compiled.stageRanges[3].endIdx - compiled.stageRanges[3].startIdx).toBe(3);
     expect(compiled.colorFills.length).toBeGreaterThanOrEqual(2);
   });
+
+  it('compiles curved path (M/L/Q/C/Z) primitives cleanly for complex shapes like mermaid tails', () => {
+    const bp = sanitizeVectorBlueprint(
+      {
+        primaryColor: '#00BBF9',
+        accentColor: '#FF2A85',
+        stepGroups: [
+          {
+            stepNumber: 1,
+            shapes: [
+              { type: 'circle', cx: 500, cy: 320, r: 120, fillColor: '#FFB77B', zOrder: 'front' },
+              {
+                type: 'path',
+                commands: [
+                  { op: 'M', x: 430, y: 440 },
+                  { op: 'Q', cx: 400, cy: 650, x: 520, y: 760 },
+                  { op: 'Q', cx: 640, cy: 650, x: 570, y: 440 },
+                  { op: 'Z' },
+                ],
+                fillColor: '#00BBF9',
+                zOrder: 'behind',
+              },
+            ],
+          },
+          { stepNumber: 2, shapes: [{ type: 'kawaiiEye', cx: 460, cy: 320, r: 22 }] },
+          { stepNumber: 3, shapes: [{ type: 'kawaiiEye', cx: 540, cy: 320, r: 22 }] },
+          { stepNumber: 4, shapes: [{ type: 'kawaiiSmile', cx: 500, cy: 360, width: 52, style: 'happy' }] },
+          { stepNumber: 5, shapes: [{ type: 'blush', cx: 430, cy: 350, rx: 22, ry: 12 }] },
+        ],
+      },
+      'mermaid'
+    );
+
+    const compiled = compileVectorBlueprint(bp);
+    const tailStroke = compiled.strokes[1];
+    expect(tailStroke.points.length).toBeGreaterThan(20);
+    expect(tailStroke.occludeClosed).toBe(true);
+    expect(tailStroke.zRank).toBe(0);
+  });
 });

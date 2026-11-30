@@ -14,8 +14,9 @@ import {
 } from './services/licenseService';
 import {
   buildFullNarrationText,
-  generateShortsScript,
+  buildTutorialPlanFromVerifiedDrawing,
 } from './services/scriptGenerator';
+import { generateVerifiedMasterDrawing } from './services/drawingVerifier';
 import { FRAME_THEMES, generateAiVideoFrame } from './services/frameGenerator';
 import {
   computeSqueakyPlaybackRate,
@@ -98,28 +99,45 @@ export const App: React.FC = () => {
     themeCounterRef.current += 1;
 
     try {
-      setProgress({
-        stage: 'scripting',
-        message: 'Menyusun gambar & narasi...',
-        percent: 22,
+      // Phase 1: Generate finished master drawing first -> Verify likeness with Gemini Vision -> Auto-repair if needed
+      const verified = await generateVerifiedMasterDrawing(promptInput, {
+        maxRounds: 3,
+        minPassScore: 7,
+        onStatus: (message, percent) => {
+          setProgress({ stage: 'scripting', message, percent });
+        },
       });
 
-      const nextScript = await generateShortsScript(promptInput);
+      // Phase 2: Only after likeness is verified -> build synced 5-step narration, varied CTA & YT metadata
+      setProgress({
+        stage: 'scripting',
+        message: 'Menyusun step-by-step & narasi...',
+        percent: 58,
+      });
+
+      const nextScript = await buildTutorialPlanFromVerifiedDrawing(
+        promptInput,
+        verified.englishSubject,
+        verified.blueprint,
+        verified.finalPngBase64
+      );
       setScript(nextScript);
 
+      // Phase 3: Generate 9:16 video frame (bingkai) via Gemini Image
       setProgress({
         stage: 'frames',
         message: 'Membuat bingkai video...',
-        percent: 54,
+        percent: 74,
       });
 
       const nextFrame = await generateAiVideoFrame(nextScript.englishSubject, nextTheme);
       setVideoFrame(nextFrame);
 
+      // Phase 4: Generate Squeaky TTS + SFX (no BGM) & sync 10-15s timeline
       setProgress({
         stage: 'audio',
         message: 'Membuat suara & sinkronisasi video...',
-        percent: 84,
+        percent: 88,
       });
 
       const fullNarration = buildFullNarrationText(nextScript);
