@@ -1,15 +1,16 @@
 {
   "name": "remukvidraw",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
-  "description": "RemukVidraw — AI Kawaii Basic Drawing YouTube Shorts Generator (Gemini Canvas + GitHub + Google Sheets Device Lock)",
+  "description": "RemukVidraw — AI Basic Drawing YouTube Shorts Generator (Gemini Canvas + GitHub + Google Sheets Device Lock)",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/postbuild-obfuscate.mjs",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "purge-cdn": "curl -sS https://purge.jsdelivr.net/gh/rezamubarok/RemukVidraw@main/dist/boot.js && echo ''"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",
@@ -23,6 +24,7 @@
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.4.1",
+    "javascript-obfuscator": "^5.11.0",
     "jsdom": "^26.1.0",
     "tailwindcss": "^4.1.4",
     "typescript": "^5.8.3",

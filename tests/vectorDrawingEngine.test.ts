@@ -116,4 +116,60 @@ describe('vectorDrawingEngine', () => {
     expect(tailStroke.occludeClosed).toBe(true);
     expect(tailStroke.zRank).toBe(0);
   });
+
+  it('prevents double mouth (cat smile) on crocodiles and strips unwanted kawaii faces on plain fruits', () => {
+    const crocBp = sanitizeVectorBlueprint(
+      {
+        primaryColor: '#4CC900',
+        accentColor: '#FFD60A',
+        stepGroups: [
+          { stepNumber: 1, shapes: [{ type: 'ellipse', cx: 500, cy: 520, rx: 220, ry: 110, fillColor: '#4CC900' }] },
+          { stepNumber: 2, shapes: [{ type: 'line', x1: 320, y1: 540, x2: 520, y2: 540 }] },
+          {
+            stepNumber: 3,
+            shapes: [
+              { type: 'kawaiiEye', cx: 430, cy: 460, r: 22 },
+              { type: 'kawaiiSmile', cx: 460, cy: 520, width: 55, style: 'cat' },
+            ],
+          },
+          { stepNumber: 4, shapes: [{ type: 'polygon', points: [[380, 540], [400, 575], [420, 540]], fillColor: '#FFFFFF' }] },
+          { stepNumber: 5, shapes: [{ type: 'blush', cx: 400, cy: 510, rx: 20, ry: 12 }] },
+        ],
+      },
+      'buaya friendly green crocodile'
+    );
+    const crocShapes = crocBp.stepGroups.flatMap((g) => g.shapes);
+    expect(crocShapes.some((s) => s.type === 'kawaiiSmile')).toBe(false);
+    expect(crocShapes.some((s) => s.type === 'blush')).toBe(false);
+    expect(crocShapes.some((s) => s.type === 'kawaiiEye')).toBe(true);
+
+    const rawApple = {
+      primaryColor: '#EF233C',
+      accentColor: '#4CC900',
+      stepGroups: [
+        { stepNumber: 1, shapes: [{ type: 'circle', cx: 500, cy: 540, r: 190, fillColor: '#EF233C' }] },
+        { stepNumber: 2, shapes: [{ type: 'line', x1: 500, y1: 350, x2: 520, y2: 260 }] },
+        {
+          stepNumber: 3,
+          shapes: [
+            { type: 'kawaiiEye', cx: 440, cy: 520, r: 24 },
+            { type: 'kawaiiSmile', cx: 500, cy: 570, width: 56, style: 'happy' },
+          ],
+        },
+        { stepNumber: 4, shapes: [{ type: 'ellipse', cx: 565, cy: 300, rx: 45, ry: 24, fillColor: '#4CC900' }] },
+        { stepNumber: 5, shapes: [{ type: 'blush', cx: 410, cy: 560, rx: 22, ry: 12 }] },
+      ],
+    };
+
+    const plainApple = sanitizeVectorBlueprint(rawApple, 'apel fresh red apple');
+    const plainShapes = plainApple.stepGroups.flatMap((g) => g.shapes);
+    expect(plainShapes.some((s) => s.type === 'kawaiiEye')).toBe(false);
+    expect(plainShapes.some((s) => s.type === 'kawaiiSmile')).toBe(false);
+    expect(plainShapes.some((s) => s.type === 'blush')).toBe(false);
+
+    const kawaiiApple = sanitizeVectorBlueprint(rawApple, 'apel kawaii smiling apple');
+    const kawaiiShapes = kawaiiApple.stepGroups.flatMap((g) => g.shapes);
+    expect(kawaiiShapes.some((s) => s.type === 'kawaiiEye')).toBe(true);
+    expect(kawaiiShapes.some((s) => s.type === 'kawaiiSmile')).toBe(true);
+  });
 });

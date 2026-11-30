@@ -58,16 +58,19 @@ export async function generateInitialMasterDrawing(
   userObjectInput: string,
   options?: { fetchImpl?: typeof fetch; apiKey?: string }
 ): Promise<{ englishSubject: string; blueprint: VectorDrawingBlueprint }> {
-  const prompt = `You are a master kids kawaii cartoon vector illustrator.
+  const prompt = `You are a master children's-book & clean cartoon vector illustrator.
 User wants to draw: "${userObjectInput}"
 
 Task:
-1. Normalize the subject into clear English ("englishSubject", e.g. "putri duyung" -> "cute kawaii mermaid", "naga" -> "cute baby dragon").
-2. Design the COMPLETE, UNMISTAKABLE, ADORABLE FINISHED CARTOON DRAWING first on a 1000x1000 coordinate grid, already organized cleanly into 5 logical drawing steps (stepGroups 1..5).
-3. Include ALL iconic recognizable features of the subject! For example:
-   - Mermaid: round head + flowing curved hair ("path" behind head + bangs in front) + cute torso + shell top + curved sweeping fishtail with forked tail fin ("path") + cute arms + tiny crown!
-   - Unicorn: cute horse head/body + flowing rainbow mane + spiral golden horn + cute ears & tail!
-   - Dinosaur: round dino head & body + dorsal spikes along back + short arms + curved tail!
+1. Normalize the subject into clear, natural English ("englishSubject"):
+   - DO NOT add the word "kawaii" unless the user explicitly asked for kawaii/cute/smiling!
+   - Examples: "buaya" -> "friendly green crocodile", "apel" -> "fresh red apple", "semangka" -> "juicy watermelon slice", "putri duyung" -> "cartoon mermaid", "apel kawaii" -> "cute kawaii smiling apple".
+2. Design the COMPLETE, UNMISTAKABLE FINISHED DRAWING first on a 1000x1000 coordinate grid, already organized cleanly into 5 logical drawing steps (stepGroups 1..5).
+3. Match the NATURAL style & REAL anatomy of the subject:
+   - Crocodile / Alligator ("buaya"): long green snout + ONE long smiling jaw line with crisp white triangular teeth + eyes sitting on top bumps of the head + bumpy dorsal back ridges + sturdy legs + sweeping tail ("path") — NEVER add a cat "w" mouth or a second mouth!
+   - Fruits / Plants / Food / Vehicles / Objects (apple, mango, watermelon, car, house, flower): draw clean iconic real-world shapes (e.g. apple body + brown stem + green leaf + crisp white shine) — ZERO eyes, ZERO mouth, ZERO blush (unless the user explicitly requested "kawaii" or "smiling")!
+   - Mermaid ("putri duyung"): round head + flowing curved hair ("path" behind head + bangs in front) + torso + shell top + curved sweeping fishtail with forked tail fin ("path") + simple gentle human smile (NEVER a cat mouth!).
+   - Birds / Ducks: draw a proper beak — NEVER add a second mouth below the beak!
    - Always make sure a 6-year-old child would IMMEDIATELY recognize what it is!
 
 ${BLUEPRINT_DSL_SPEC}
@@ -110,7 +113,10 @@ Return ONLY valid JSON:
     typeof parsed.englishSubject === 'string' && parsed.englishSubject.trim()
       ? parsed.englishSubject.trim()
       : userObjectInput.trim() || 'cute cat';
-  const blueprint = sanitizeVectorBlueprint(parsed.blueprint ?? parsed, englishSubject);
+  const blueprint = sanitizeVectorBlueprint(
+    parsed.blueprint ?? parsed,
+    `${userObjectInput} ${englishSubject}`
+  );
 
   return { englishSubject, blueprint };
 }
@@ -124,20 +130,22 @@ export async function verifyRenderedDrawingWithVision(
   englishSubject: string,
   options?: { fetchImpl?: typeof fetch; apiKey?: string }
 ): Promise<DrawingVerificationCritique> {
-  const prompt = `You are a strict children's cartoon art director.
-Look carefully at this rendered vector cartoon drawing. It is supposed to be: "${englishSubject}".
+  const prompt = `You are a strict children's-book illustration art director.
+Look carefully at this rendered vector drawing. It is supposed to be: "${englishSubject}".
 
-Evaluate strictly:
-1. Would a 6-year-old child IMMEDIATELY recognize this as "${englishSubject}"?
-2. Are all iconic features present, properly connected (NO floating/detached limbs, hair, tails, ears), cleanly layered (NO messy overlapping lines), and cute?
-3. Are the colors bold, bright, and high-contrast?
+Evaluate strictly against ALL 5 criteria:
+1. RECOGNIZABILITY: Would a 6-year-old child IMMEDIATELY recognize this as "${englishSubject}"?
+2. NO DUPLICATE FEATURES (CRITICAL!): Check carefully for TWO mouths (e.g. a cat "w" smile drawn on top of a crocodile snout/jaw or bird beak!), extra eyes, or floating/detached limbs. If there are duplicate mouths or wrong species anatomy (like a cat mouth on a crocodile/shark/mermaid/bird), you MUST mark isRecognizable: false and score <= 4!
+3. NO UNWANTED KAWAII FACE ON FRUITS/OBJECTS (CRITICAL!): If "${englishSubject}" is a fruit, vegetable, plant, flower, food, vehicle, building, or inanimate object AND the subject name does NOT explicitly contain "kawaii" or "smiling", check if the image wrongly has cartoon eyes, a mouth, or rosy blush cheeks. If it wrongly has a face, you MUST mark isRecognizable: false, score <= 4, and instruct to remove ALL eyes, mouth, and blush!
+4. CLEAN LAYERING & PROPORTIONS: All parts properly connected with NO messy X-ray overlapping lines.
+5. BOLD VIBRANT COLORS: High-contrast kid-friendly colors.
 
 Return ONLY valid JSON:
 {
   "isRecognizable": true or false,
-  "score": integer 1 to 10 (score >= 7 ONLY if clearly recognizable, proportional, and cute!),
+  "score": integer 1 to 10 (score >= 7 ONLY if clearly recognizable, species-accurate, ZERO duplicate mouths, ZERO unwanted face on fruits/objects, and clean proportions!),
   "defects": ["list specific concrete visual problems you actually see in the image"],
-  "fixInstructions": "exact concrete coordinate/shape fixes (e.g. attach tail to waist at y=580, add flowing hair behind head, widen fin, move eyes down)"
+  "fixInstructions": "exact concrete coordinate/shape fixes (e.g. remove extra kawaiiSmile so crocodile only has one toothy jaw; remove eyes/mouth/blush from apple; attach tail to waist)"
 }`;
 
   const { data } = await callGeminiGenerateContent(
@@ -187,9 +195,9 @@ export async function repairMasterDrawingWithVision(
   prevBlueprint: VectorDrawingBlueprint,
   critique: DrawingVerificationCritique,
   englishSubject: string,
-  options?: { fetchImpl?: typeof fetch; apiKey?: string }
+  options?: { rawInput?: string; fetchImpl?: typeof fetch; apiKey?: string }
 ): Promise<VectorDrawingBlueprint> {
-  const prompt = `You are fixing a kids kawaii vector cartoon drawing of "${englishSubject}".
+  const prompt = `You are fixing a children's vector drawing of "${englishSubject}".
 Look at the attached image — that is what your PREVIOUS JSON rendered as!
 
 Art Director Critique (Score: ${critique.score}/10, Recognizable: ${critique.isRecognizable}):
@@ -199,7 +207,7 @@ Art Director Critique (Score: ${critique.score}/10, Recognizable: ${critique.isR
 Previous Blueprint JSON (for reference of what went wrong):
 ${JSON.stringify(prevBlueprint).slice(0, 4500)}
 
-Rebuild and FIX the complete 5-step vector blueprint so the rendered drawing is UNMISTAKABLY, ADORABLY a "${englishSubject}" with ZERO floating parts, ZERO overdraw, and bold high-contrast colors!
+Rebuild and FIX the complete 5-step vector blueprint so the rendered drawing is UNMISTAKABLY a "${englishSubject}" with ZERO duplicate mouths, ZERO unwanted faces on fruits/objects, ZERO floating parts, ZERO overdraw, and bold high-contrast colors!
 
 ${BLUEPRINT_DSL_SPEC}
 
@@ -247,7 +255,10 @@ Return ONLY valid JSON for the fixed blueprint object:
   if (!text) return prevBlueprint;
 
   const parsed = parseJsonSafe(text);
-  return sanitizeVectorBlueprint(parsed.blueprint ?? parsed, englishSubject);
+  return sanitizeVectorBlueprint(
+    parsed.blueprint ?? parsed,
+    `${options?.rawInput ?? ''} ${englishSubject}`.trim()
+  );
 }
 
 export interface VerifyLoopOptions {
@@ -341,6 +352,7 @@ export async function generateVerifiedMasterDrawing(
         critique,
         englishSubject,
         {
+          rawInput: userObjectInput,
           fetchImpl: options?.fetchImpl,
           apiKey: options?.apiKey,
         }

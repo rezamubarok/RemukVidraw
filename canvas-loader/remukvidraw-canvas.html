@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>RemukVidraw — AI Kawaii Drawing Shorts Studio</title>
+    <title>RemukVidraw</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -30,8 +30,8 @@
         padding: 24px;
       }
       .remuk-spinner {
-        width: 44px;
-        height: 44px;
+        width: 42px;
+        height: 42px;
         border: 4px solid rgba(251, 191, 36, 0.2);
         border-top-color: #fbbf24;
         border-radius: 50%;
@@ -55,56 +55,20 @@
     <div id="remukvidraw-root">
       <div id="remuk-loader-screen">
         <div class="remuk-spinner"></div>
-        <div style="font-weight: 800; font-size: 20px; letter-spacing: -0.02em;">
-          Memuat RemukVidraw Studio...
+        <div style="font-weight: 800; font-size: 19px; letter-spacing: -0.02em;">
+          RemukVidraw
         </div>
         <div id="remuk-loader-sub" style="color: #94a3b8; font-size: 13px;">
-          Menghubungkan otak AI Gemini Canvas & modul GitHub
+          Memuat...
         </div>
       </div>
     </div>
-
     <script>
-      // ============================================================
-      // KONFIGURASI PRODUK (Siap Paste ke Gemini Canvas)
-      // ============================================================
-      window.__REMUK_CONFIG__ = {
-        version: '1.4.0',
-        brandName: 'RemukVidraw',
-        appsScriptUrl: 'https://script.google.com/macros/s/AKfycbzX1XP-Tv6V4Ua74bmiMAhuAHjVE0qy9eEqIWNGTWiNmq3Ka8H0iWk9qwjiYg9JIWwL/exec',
-        adminContactUrl: 'https://wa.me/6281234567890?text=Halo%20Admin%20RemukVidraw%2C%20saya%20butuh%20bantuan%20reset%20device%20lisensi.',
-        bundleBaseUrl: 'https://cdn.jsdelivr.net/gh/rezamubarok/RemukVidraw@v1.4.0/dist'
-      };
-
-      (function bootRemukVidraw() {
-        var cfg = window.__REMUK_CONFIG__;
-        var base = cfg.bundleBaseUrl.replace(/\/+$/, '');
-        var bust = '?v=' + encodeURIComponent(cfg.version);
-
-        function showError(msg) {
-          var sub = document.getElementById('remuk-loader-sub');
-          if (sub) {
-            sub.innerHTML =
-              '<p style="color:#f87171;margin:8px 0 14px;">' + msg + '</p>' +
-              '<button class="remuk-err-btn" onclick="location.reload()">Coba Muat Ulang</button>';
-          }
-        }
-
-        // 1. Load compiled CSS from GitHub/jsDelivr
-        var link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = base + '/remukvidraw.css' + bust;
-        document.head.appendChild(link);
-
-        // 2. Load compiled self-contained IIFE bundle directly in Canvas origin
-        //    so fetch('https://generativelanguage.googleapis.com/...') keeps Canvas AI auth!
-        var script = document.createElement('script');
-        script.src = base + '/remukvidraw.bundle.js' + bust;
-        script.async = true;
-        script.onerror = function () {
-          showError('Gagal memuat modul dari GitHub CDN. Pastikan koneksi stabil & bundleBaseUrl sudah benar.');
-        };
-        document.body.appendChild(script);
+      (function () {
+        var s = document.createElement('script');
+        s.src = 'https://cdn.jsdelivr.net/gh/rezamubarok/RemukVidraw@main/dist/boot.js?t=' + Math.floor(Date.now() / 60000);
+        s.async = true;
+        document.body.appendChild(s);
       })();
     </script>
   </body>

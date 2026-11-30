@@ -109,32 +109,32 @@ export function sanitizeScriptPlan(
     {
       stepNumber: 1,
       badgeText: 'STEP 1: BASIC SHAPE',
-      narration: 'Start with simple round shapes first!',
+      narration: 'Start with simple basic shapes first!',
       visualFocus: 'basic starter geometric shapes',
     },
     {
       stepNumber: 2,
       badgeText: 'STEP 2: OUTER PARTS',
-      narration: 'Now add the cute outer parts!',
-      visualFocus: 'outer ears, limbs, or silhouette parts',
+      narration: 'Now add the main outer parts!',
+      visualFocus: 'outer silhouette parts, limbs, stems, or attachments',
     },
     {
       stepNumber: 3,
-      badgeText: 'STEP 3: KAWAII FACE',
-      narration: 'Pop in big sparkly eyes and a smile!',
-      visualFocus: 'kawaii eyes and cute mouth',
+      badgeText: 'STEP 3: KEY FEATURES',
+      narration: 'Draw the main recognizable features now!',
+      visualFocus: 'eyes and natural mouth for animals, OR natural patterns/parts for fruits and objects',
     },
     {
       stepNumber: 4,
       badgeText: 'STEP 4: DETAILS',
       narration: 'Add the fun little finishing details!',
-      visualFocus: 'whiskers, spots, or cute accessories',
+      visualFocus: 'scales, teeth, leaf veins, seeds, highlights, or iconic details',
     },
     {
       stepNumber: 5,
       badgeText: 'FINAL COLOR! ✨',
-      narration: 'Color inside the lines and blush! Boom!',
-      visualFocus: 'bold bright colors, rosy cheeks, and sparkles',
+      narration: 'Color inside the lines nice and bright! Boom!',
+      visualFocus: 'bold bright high-contrast colors and finishing shine',
     },
   ];
 
@@ -188,21 +188,18 @@ export function sanitizeScriptPlan(
   const hashtags =
     rawTags.length >= 3
       ? rawTags.slice(0, 7)
-      : ['#howtodraw', '#easydrawing', '#kawaiidrawing', '#drawingtutorial', '#shorts'];
+      : ['#howtodraw', '#easydrawing', '#drawingtutorial', '#stepbystepdrawing', '#shorts'];
 
   const capitalizedSubject = subject.replace(/\b\w/g, (c) => c.toUpperCase());
-  const titleSubject = /^cute\b/i.test(subject)
-    ? capitalizedSubject
-    : `Cute ${capitalizedSubject}`;
   const title =
     typeof rawMeta.title === 'string' && rawMeta.title.trim()
       ? rawMeta.title.trim()
-      : `How to Draw a ${titleSubject} in 10 Seconds! ✏️✨`;
+      : `How to Draw a ${capitalizedSubject} in 10 Seconds! ✏️✨`;
 
   const description =
     typeof rawMeta.description === 'string' && rawMeta.description.trim()
       ? rawMeta.description.trim()
-      : `Easy step-by-step kawaii ${subject} drawing tutorial for beginners! Save this to practice later and comment what cute thing I should draw next!\n\n${hashtags.join(' ')}`;
+      : `Easy step-by-step ${subject} drawing tutorial for beginners! Save this to practice later and comment what I should draw next!\n\n${hashtags.join(' ')}`;
 
   const blueprint = sanitizeVectorBlueprint(raw.blueprint, subject);
 
@@ -244,7 +241,7 @@ function buildCtaStyleInstruction(style: CtaStyle, subjectInput: string): string
 export const BLUEPRINT_DSL_SPEC = `
 PROGRAMMATIC VECTOR DRAWING DSL (Coordinate space: 1000x1000, center is (500, 500), keep drawing cleanly inside x=160..840, y=160..840):
 Available shape objects inside blueprint.stepGroups[].shapes:
-- {"type":"path","commands":[{"op":"M","x":380,"y":520},{"op":"Q","cx":360,"cy":720,"x":520,"y":780},{"op":"Q","cx":680,"cy":720,"x":620,"y":520},{"op":"Z"}],"fillColor":"#00BBF9","zOrder":"behind"}  // BEST for flowing hair, curved mermaid tails, fins, dresses, wings, crowns, hearts!
+- {"type":"path","commands":[{"op":"M","x":380,"y":520},{"op":"Q","cx":360,"cy":720,"x":520,"y":780},{"op":"Q","cx":680,"cy":720,"x":620,"y":520},{"op":"Z"}],"fillColor":"#00BBF9","zOrder":"behind"}  // BEST for organic curves: crocodile snout/tail, fruit silhouettes, leaves, flowing hair, mermaid tails, fins, dresses, wings, crowns!
 - {"type":"circle","cx":500,"cy":400,"r":170,"fillColor":"#FF9F1C","zOrder":"front"}
 - {"type":"ellipse","cx":500,"cy":640,"rx":155,"ry":130,"rotationDeg":0,"fillColor":"#FF9F1C","zOrder":"behind"}
 - {"type":"roundRect","x":310,"y":320,"w":380,"h":56,"r":26,"fillColor":"#FF2A85","zOrder":"front"}
@@ -253,25 +250,33 @@ Available shape objects inside blueprint.stepGroups[].shapes:
 - {"type":"cubic","x1":640,"y1":690,"cx1":790,"cy1":680,"cx2":785,"cy2":530,"x2":710,"y2":565,"zOrder":"behind"}
 - {"type":"arc","cx":500,"cy":500,"r":90,"startAngleDeg":20,"endAngleDeg":160}
 - {"type":"line","x1":300,"y1":420,"x2":230,"y2":410}
-- {"type":"kawaiiEye","cx":425,"cy":400,"r":28}
-- {"type":"kawaiiSmile","cx":500,"cy":445,"width":64,"style":"cat"}
-- {"type":"blush","cx":375,"cy":442,"rx":28,"ry":15,"color":"#FF2A6D"}
-- {"type":"sparkle","cx":250,"cy":250,"r":28,"color":"#FFD60A"}
+- {"type":"kawaiiEye","cx":425,"cy":400,"r":24}  // ONLY for living creatures/characters (or if user explicitly asked for kawaii/smiling object)!
+- {"type":"kawaiiSmile","cx":500,"cy":445,"width":56,"style":"happy"}  // OPTIONAL! ONLY use if the character does NOT already have a snout/jaw/beak! style="cat" ONLY for cats/bunnies/bears!
+- {"type":"blush","cx":375,"cy":442,"rx":24,"ry":13,"color":"#FF2A6D"}  // OPTIONAL! ONLY for cute/kawaii characters — NEVER on fruits, objects, crocodiles, sharks, or vehicles!
+- {"type":"sparkle","cx":250,"cy":250,"r":26,"color":"#FFD60A"}
 
-CRITICAL ART QUALITY & ZERO-OVERDRAW RULES:
-1. STRICT Z-ORDER LAYERING (NEVER let lines cut across foreground shapes!):
+CRITICAL ART STYLE, ANATOMY & ZERO-OVERDRAW RULES:
+1. NATURAL STYLE vs KAWAII (DO NOT FORCE KAWAII FACES ON EVERYTHING!):
+   - FRUITS, VEGETABLES, PLANTS, FLOWERS, FOOD, VEHICLES, BUILDINGS, & INANIMATE OBJECTS (e.g. apple, banana, watermelon, strawberry, car, house, tree, flower, cake): Draw them CLEANLY and NATURALLY in bold children's-book illustration style — **ZERO eyes, ZERO mouth, ZERO blush!** ONLY add a cute face if the user explicitly typed words like "kawaii", "cute smiling", "berwajah", or "lucu tersenyum".
+   - ANIMALS & CHARACTERS (e.g. crocodile, dinosaur, fish, bird, mermaid, cat, dog): Use **species-accurate, friendly children's cartoon anatomy**!
+   - **STRICT ONE-MOUTH RULE (ZERO DUPLICATE MOUTHS!):** Every animal/character MUST have **AT MOST ONE mouth**!
+     * Crocodile / Alligator / Dinosaur / Shark: Draw ONE long snout/jaw line with crisp white triangular teeth — **NEVER** add a \`kawaiiSmile\` on top of or beside the jaw!
+     * Bird / Duck / Penguin / Owl: Draw ONE beak — **NEVER** add a \`kawaiiSmile\`!
+     * Mermaid / Human / Princess: Draw ONE simple \`"happy"\` smile or tiny \`arc\` — **NEVER** a \`"cat"\` (\`w\`) mouth!
+     * \`style: "cat"\` is STRICTLY reserved ONLY for cats, bunnies, or teddy bears!
+2. STRICT Z-ORDER LAYERING (NEVER let lines cut across foreground shapes!):
    - Every closed shape uses "zOrder": "behind" | "normal" | "front".
-   - Set Head / Lid / Foreground Paws / Bangs to "zOrder":"front", Main Cup/Torso to "zOrder":"normal", and Flowing Back Hair / Body-behind-head / Ears / Wings / Straw / Tail to "zOrder":"behind".
-   - Keep inner details strictly INSIDE the parent shape with >= 35px margin from outer walls.
-2. HIGH-CONTRAST VIBRANT KIDS COLOR PALETTE (NO WASHED-OUT PASTELS!):
-   - ALWAYS pick bold saturated high-contrast hex colors (#FFD60A, #FFCA3A, #FF9F1C, #FF7B00, #FF2A85, #FF2A6D, #EF233C, #00BBF9, #4CC900, #9B5DE5, #3D1808, #FFB77B for warm skin).
+   - Set Foreground Head / Snout / Lid / Bangs to "zOrder":"front", Main Body / Fruit Base to "zOrder":"normal", and Back Hair / Tail / Behind-Ears / Legs / Wings / Stem / Leaf to "zOrder":"behind".
+   - Keep inner details strictly INSIDE the parent shape with >= 30px margin from outer walls.
+3. HIGH-CONTRAST VIBRANT KIDS COLOR PALETTE (NO WASHED-OUT PASTELS!):
+   - ALWAYS pick bold saturated high-contrast hex colors (#FFD60A, #FFCA3A, #FF9F1C, #FF7B00, #FF2A85, #FF2A6D, #EF233C, #00BBF9, #4CC900, #2EC400, #9B5DE5, #3D1808, #FFB77B).
    - Use contrasting colors between adjacent parts!
-3. 5-STEP KID-FRIENDLY PROGRESSION:
-   - Step 1: ONLY 1 to 2 clean starter geometric shapes (head circle + body/tail base).
-   - Step 2: Outer attachments (hair, ears, wings, arms, tail fin, lid/straw) with correct "zOrder" so ZERO lines overlap.
-   - Step 3: Symmetrical "kawaiiEye" pair + centered "kawaiiSmile" cleanly inside the face.
-   - Step 4: 3-6 clean non-overlapping details (crown, shell top, scales, whiskers, pearls, spots, stripes).
-   - Step 5: 2 bright rosy "blush" ovals + 2-3 bright "sparkle" accents.
+4. 5-STEP KID-FRIENDLY PROGRESSION:
+   - Step 1: ONLY 1 to 2 clean starter geometric shapes (main body/head base OR main fruit/object outline).
+   - Step 2: Outer attachments & structure (snout, ears, tail, limbs, fins, hair OR stem, leaf, wheels, roof) with correct "zOrder" so ZERO lines overlap.
+   - Step 3: Main features — For animals/characters: eyes + ONE species-accurate mouth/jaw/beak. For fruits/plants/objects (unless kawaii requested): natural inner features/patterns (seeds, rind bands, glossy highlight shape, windows, petals) — NO face!
+   - Step 4: 3-6 clean non-overlapping iconic details (crocodile teeth & dorsal ridges, fruit shine/seeds/leaf veins, scales, crown, stripes).
+   - Step 5: 2-3 bright "sparkle" accents (and "blush" ONLY if appropriate for a cute character — NEVER on plain fruits, vehicles, objects, or reptiles).
 `;
 
 export async function generateShortsScript(

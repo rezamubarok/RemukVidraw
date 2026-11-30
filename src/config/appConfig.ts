@@ -16,7 +16,7 @@ declare global {
 
 export const APP_CONFIG = {
   brandName: 'RemukVidraw',
-  version: '1.4.0',
+  version: '1.5.0',
   defaultAppsScriptUrl:
     'https://script.google.com/macros/s/AKfycbzX1XP-Tv6V4Ua74bmiMAhuAHjVE0qy9eEqIWNGTWiNmq3Ka8H0iWk9qwjiYg9JIWwL/exec',
   defaultAdminContactUrl: 'https://wa.me/6281234567890?text=Halo%20Admin%20RemukVidraw%2C%20saya%20butuh%20bantuan%20reset%20device%20lisensi.',
@@ -55,13 +55,14 @@ export const APP_CONFIG = {
 } as const;
 
 export function getRuntimeConfig(): RemukRuntimeConfig {
-  const injected = typeof window !== 'undefined' ? window.__REMUK_CONFIG__ ?? {} : {};
+  const injected =
+    typeof window !== 'undefined' && isLocalDevHost() ? window.__REMUK_CONFIG__ ?? {} : {};
   return {
-    version: injected.version || APP_CONFIG.version,
-    brandName: injected.brandName || APP_CONFIG.brandName,
-    appsScriptUrl: (injected.appsScriptUrl ?? APP_CONFIG.defaultAppsScriptUrl).trim(),
-    adminContactUrl: injected.adminContactUrl || APP_CONFIG.defaultAdminContactUrl,
-    bundleBaseUrl: injected.bundleBaseUrl || '',
+    version: APP_CONFIG.version,
+    brandName: APP_CONFIG.brandName,
+    appsScriptUrl: APP_CONFIG.defaultAppsScriptUrl.trim(),
+    adminContactUrl: APP_CONFIG.defaultAdminContactUrl,
+    bundleBaseUrl: '',
     devApiKey: injected.devApiKey || '',
   };
 }

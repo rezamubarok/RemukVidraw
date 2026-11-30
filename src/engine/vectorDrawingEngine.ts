@@ -1859,6 +1859,25 @@ export function sanitizeVectorBlueprint(
     }
   };
 
+  const subjectHint = fallbackSubject || '';
+  const wantsKawaiiFace =
+    /\b(kawaii|smiling|smile|berwajah|tersenyum|wajah|face|cute\s+face)\b/i.test(subjectHint);
+  const isNaturalInanimate =
+    !wantsKawaiiFace &&
+    /\b(apple|apel|banana|pisang|watermelon|semangka|strawberry|stroberi|mango|mangga|orange|jeruk|grape|anggur|pineapple|nanas|cherry|ceri|peach|pear|pir|lemon|avocado|alpukat|melon|papaya|pepaya|kiwi|fruit|buah|carrot|wortel|broccoli|tomato|tomat|flower|bunga|rose|mawar|sunflower|tree|pohon|leaf|daun|house|rumah|car|mobil|truck|truk|bus|train|kereta|airplane|pesawat|rocket|roket|boat|kapal|ship|bicycle|sepeda|guitar|gitar|book|buku|pencil|pensil|chair|kursi|mountain|gunung)\b/i.test(
+      subjectHint
+    );
+  const isNoGenericSmileAnimal =
+    /\b(crocodile|alligator|buaya|shark|hiu|bird|burung|duck|bebek|penguin|pinguin|owl|eagle|elang|parrot|beo|chicken|ayam|swan|angsa|flamingo|toucan|pelican)\b/i.test(
+      subjectHint
+    );
+  const isReptileNoBlush =
+    !wantsKawaiiFace && /\b(crocodile|alligator|buaya|shark|hiu)\b/i.test(subjectHint);
+  const allowsCatMouth =
+    /\b(cat|kucing|kitten|bunny|rabbit|kelinci|bear|beruang|panda|koala|hamster|fox|rubah|dog|anjing|puppy|tiger|harimau|lion|singa|wolf|serigala|mouse|tikus)\b/i.test(
+      subjectHint
+    );
+
   const stepGroups: VectorStepGroup[] = ([1, 2, 3, 4, 5] as const).map((stepNum) => {
     const found = rawGroups.find(
       (g) => g && typeof g === 'object' && Number((g as Record<string, unknown>).stepNumber) === stepNum
@@ -1866,7 +1885,28 @@ export function sanitizeVectorBlueprint(
     const rawShapes = Array.isArray(found?.shapes) ? found!.shapes : [];
     const shapes = rawShapes
       .map(sanitizeShape)
-      .filter((x): x is VectorPrimitive => x !== null);
+      .filter((x): x is VectorPrimitive => {
+        if (!x) return false;
+        if (
+          isNaturalInanimate &&
+          (x.type === 'kawaiiEye' || x.type === 'kawaiiSmile' || x.type === 'blush')
+        ) {
+          return false;
+        }
+        if (isNoGenericSmileAnimal && x.type === 'kawaiiSmile') {
+          return false;
+        }
+        if (isReptileNoBlush && x.type === 'blush') {
+          return false;
+        }
+        return true;
+      })
+      .map((x) => {
+        if (x.type === 'kawaiiSmile' && x.style === 'cat' && !allowsCatMouth) {
+          return { ...x, style: 'happy' as const };
+        }
+        return x;
+      });
     return { stepNumber: stepNum, shapes };
   });
 
