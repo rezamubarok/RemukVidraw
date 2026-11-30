@@ -1,5 +1,14 @@
 import { APP_CONFIG } from '../config/appConfig';
-import type { CtaStyle, DrawingStepPlan, ShortsScriptPlan } from '../types/project';
+import {
+  getDemoVectorBlueprint,
+  sanitizeVectorBlueprint,
+} from '../engine/vectorDrawingEngine';
+import type {
+  CtaStyle,
+  DrawingStepPlan,
+  ShortsScriptPlan,
+  VectorDrawingBlueprint,
+} from '../types/project';
 import { callGeminiGenerateContent } from './geminiClient';
 
 export const CTA_STYLES: readonly CtaStyle[] = [
@@ -66,38 +75,38 @@ export function sanitizeScriptPlan(
   const subject =
     typeof raw.englishSubject === 'string' && raw.englishSubject.trim()
       ? raw.englishSubject.trim()
-      : rawInput.trim() || 'cute cat';
+      : rawInput.trim() || 'cute chubby cat';
 
   const fallbackSteps: DrawingStepPlan[] = [
     {
       stepNumber: 1,
-      badgeText: 'STEP 1: SHAPES',
-      narration: 'Step one: draw two big soft circles!',
-      visualFocus: 'basic geometric guide circles for head and body',
+      badgeText: 'STEP 1: CIRCLES',
+      narration: 'Start with simple round shapes first!',
+      visualFocus: 'basic starter geometric shapes',
     },
     {
       stepNumber: 2,
-      badgeText: 'STEP 2: BODY',
-      narration: 'Step two: add cute little ears and paws!',
-      visualFocus: 'outer kawaii silhouette with round ears and tiny limbs',
+      badgeText: 'STEP 2: SHAPE IT',
+      narration: 'Now add the cute outer parts!',
+      visualFocus: 'outer ears, limbs, or silhouette parts',
     },
     {
       stepNumber: 3,
-      badgeText: 'STEP 3: FACE',
-      narration: 'Step three: pop in sparkly kawaii eyes!',
-      visualFocus: 'big glossy round kawaii eyes, tiny nose, and happy smile',
+      badgeText: 'STEP 3: KAWAII FACE',
+      narration: 'Pop in big sparkly eyes and a smile!',
+      visualFocus: 'kawaii eyes and cute mouth',
     },
     {
       stepNumber: 4,
-      badgeText: 'STEP 4: BOLD INK',
-      narration: 'Step four: trace over with thick clean black lines!',
-      visualFocus: 'crisp bold black marker outline on clean white paper',
+      badgeText: 'STEP 4: DETAILS',
+      narration: 'Add the fun little finishing details!',
+      visualFocus: 'whiskers, spots, or cute accessories',
     },
     {
       stepNumber: 5,
       badgeText: 'FINAL COLOR! ✨',
-      narration: 'Now splash bright colors and rosy cheeks! Boom!',
-      visualFocus: 'bright flat pastel coloring, rosy blush, and cute sparkles',
+      narration: 'Color inside the lines and blush! Boom!',
+      visualFocus: 'pastel colors, rosy cheeks, and sparkles',
     },
   ];
 
@@ -163,11 +172,14 @@ export function sanitizeScriptPlan(
       ? rawMeta.description.trim()
       : `Easy step-by-step kawaii ${subject} drawing tutorial for beginners! Save this to practice later and comment what cute thing I should draw next!\n\n${hashtags.join(' ')}`;
 
+  const blueprint = sanitizeVectorBlueprint(raw.blueprint, subject);
+
   return {
     rawInput,
     englishSubject: subject,
     hook,
     steps,
+    blueprint,
     ctaStyle: forcedCtaStyle,
     ctaLine,
     ctaBannerText,
@@ -182,7 +194,7 @@ export function sanitizeScriptPlan(
 function buildCtaStyleInstruction(style: CtaStyle): string {
   switch (style) {
     case 'playful_threat':
-      return 'Playful Threat / funny roast style (like viral US Shorts): e.g. "Hit SUBSCRIBE right now or your next drawing turns into a potato! Comment what I draw next!"';
+      return 'Playful Threat / funny roast style: e.g. "Hit SUBSCRIBE right now or your next drawing turns into a potato! Comment what I draw next!"';
     case 'guilt_trip':
       return 'Cheeky Guilt-Trip / Challenge style: e.g. "Don\'t steal this cute hack without subscribing! Smash SUBSCRIBE and comment what I draw next!"';
     case 'direct_push':
@@ -190,77 +202,88 @@ function buildCtaStyleInstruction(style: CtaStyle): string {
   }
 }
 
+const BLUEPRINT_DSL_SPEC = `
+PROGRAMMATIC VECTOR DRAWING DSL (Coordinate space: 1000x1000, center is (500, 500), keep drawing cleanly inside x=180..820, y=180..820):
+Available shape objects inside blueprint.stepGroups[].shapes:
+- {"type":"circle","cx":500,"cy":400,"r":170,"fillColor":"#FED7AA","zOrder":"normal"}
+- {"type":"ellipse","cx":500,"cy":640,"rx":155,"ry":130,"rotationDeg":0,"fillColor":"#FED7AA","zOrder":"behind"}
+- {"type":"roundRect","x":340,"y":360,"w":320,"h":360,"r":40,"fillColor":"#FDE68A","zOrder":"normal"}
+- {"type":"polygon","points":[[340,360],[660,360],[610,750],[390,750]],"smooth":true,"close":true,"fillColor":"#FDE68A"}
+- {"type":"quad","x1":360,"y1":290,"cx":330,"cy":160,"x2":450,"y2":250,"fillColor":"#FDBA74","zOrder":"behind"}
+- {"type":"cubic","x1":640,"y1":690,"cx1":790,"cy1":680,"cx2":785,"cy2":530,"x2":710,"y2":565}
+- {"type":"arc","cx":500,"cy":500,"r":90,"startAngleDeg":20,"endAngleDeg":160}
+- {"type":"line","x1":300,"y1":420,"x2":230,"y2":410}
+- {"type":"kawaiiEye","cx":425,"cy":400,"r":28}   // ALWAYS use kawaiiEye for cute eyes!
+- {"type":"kawaiiSmile","cx":500,"cy":445,"width":64,"style":"cat"}  // style: "cat" | "happy" | "open" | "tiny"
+- {"type":"blush","cx":375,"cy":442,"rx":28,"ry":15,"color":"#FB7185"}  // put in Step 5!
+- {"type":"sparkle","cx":250,"cy":250,"r":26,"color":"#FBBF24"}         // put in Step 5!
+
+CRITICAL ART QUALITY RULES:
+1. Build the drawing strictly so a 5-YEAR-OLD CHILD can follow step by step:
+   - Step 1: ONLY 1 to 2 big, simple starter geometric shapes (e.g. head circle + body ellipse, OR cup trapezoid, OR pizza triangle) with pleasant pastel "fillColor"!
+   - Step 2: Add main outer attachments (ears, wings, paws, legs, tail, lid/straw, crust, petals) anchored directly onto Step 1 coordinates! Use "zOrder":"behind" for ears/tails/body behind the head.
+   - Step 3: Add the adorable face! ALWAYS place 2 symmetrical "kawaiiEye" shapes (same cy, equally spaced left & right of head center) + 1 centered "kawaiiSmile" right between/below the eyes!
+   - Step 4: Add 3-6 cute finishing details (inner ears, whiskers, belly patch, spots, toppings, boba pearls, horns, stripes) cleanly aligned to the body!
+   - Step 5: Put 2 symmetrical rosy "blush" ovals (just outside/below the eyes) + 2-3 "sparkle" accents around the drawing!
+2. Every major closed shape in Steps 1, 2, 4 MUST include a harmonious cute pastel hex "fillColor" (used automatically in Step 5 marker coloring).
+3. Double-check all coordinates mathematically in "layoutNotes" BEFORE writing shapes so NO parts float detached or overlap awkwardly!
+`;
+
 export async function generateShortsScript(
   userObjectInput: string,
   options?: { forcedCtaStyle?: CtaStyle; fetchImpl?: typeof fetch; apiKey?: string }
 ): Promise<ShortsScriptPlan> {
   const ctaStyle = options?.forcedCtaStyle ?? getNextCtaStyle();
-  const prompt = `You are a viral US YouTube Shorts scriptwriter for a cute kawaii beginner drawing tutorial channel.
 
+  const prompt = `You are an expert kids kawaii illustrator AND viral US YouTube Shorts scriptwriter.
 User input (may be Indonesian or English): "${userObjectInput}"
 
-Task:
-1. Translate/normalize the object into a cute, adorable English US subject name ("englishSubject", e.g., "kucing lucu" -> "cute chubby cat").
-2. Write an ultra-punchy 10-to-15-second YouTube Shorts tutorial script in natural American English (TOTAL spoken words across hook + 5 steps + ctaLine MUST be strictly between 30 and 40 words so it fits 10-15 seconds at fast squeaky voice speed!).
-3. Structure:
-   - "hook": 5-7 words instant scroll-stopper (no "hey guys", jump straight in).
-   - "steps": EXACTLY 5 progressive basic kawaii drawing steps:
-     * Step 1: Starter geometric shapes (circles/ovals/triangles)
-     * Step 2: Basic body silhouette & ears/limbs/wings
-     * Step 3: Cute kawaii eyes, smile & key features
-     * Step 4: Clean bold black marker outline
-     * Step 5: Bright pastel coloring, rosy blush & sparkles!
-     Each step narration MUST be 4-6 words only!
-   - "ctaLine": 9-13 words AGGRESSIVE US Shorts CTA matching this style: ${buildCtaStyleInstruction(ctaStyle)}
-   - "ctaBannerText": 2-4 uppercase words for a pulsing red overlay button (with 1 emoji).
-   - "youtubeMeta": viral US YouTube Shorts title (with emoji, <70 chars), short 2-line description with comment CTA, and 5-6 focused hashtags.
+Generate a single JSON object containing BOTH:
+A) An ultra-punchy 10-to-15-second US YouTube Shorts narration script (TOTAL spoken words across hook + 5 steps + ctaLine strictly 30-40 words so it fits 10-15s at fast squeaky pace).
+B) A complete, adorable, mathematically aligned 5-STEP PROGRAMMATIC VECTOR DRAWING BLUEPRINT of the subject so a 5-year-old can follow along line-by-line!
 
-Return ONLY valid JSON matching the requested schema.`;
+${BLUEPRINT_DSL_SPEC}
+
+CTA Style required for "ctaLine" (9-13 words): ${buildCtaStyleInstruction(ctaStyle)}
+
+Return ONLY valid JSON (no markdown fences) with this exact structure:
+{
+  "englishSubject": "cute baby dragon",
+  "hook": "Wanna draw a cute dragon in ten seconds?",
+  "steps": [
+    {"stepNumber":1,"badgeText":"STEP 1: CIRCLES","narration":"Start with two big soft circles!","visualFocus":"head and body circles"},
+    {"stepNumber":2,"badgeText":"STEP 2: WINGS & TAIL","narration":"Add tiny wings, horns, and a tail!","visualFocus":"wings, horns, paws, tail"},
+    {"stepNumber":3,"badgeText":"STEP 3: KAWAII FACE","narration":"Pop in big sparkly eyes and a smile!","visualFocus":"kawaii eyes and smile"},
+    {"stepNumber":4,"badgeText":"STEP 4: DETAILS","narration":"Draw belly stripes and cute spikes!","visualFocus":"belly patch and spikes"},
+    {"stepNumber":5,"badgeText":"FINAL COLOR! ✨","narration":"Color it bright green and pink! Boom!","visualFocus":"pastel colors and blush"}
+  ],
+  "blueprint": {
+    "canvasSize": 1000,
+    "layoutNotes": "Explain exact centers and attachment points first...",
+    "primaryColor": "#86EFAC",
+    "accentColor": "#FDE047",
+    "stepGroups": [
+      {"stepNumber":1,"shapes":[...]},
+      {"stepNumber":2,"shapes":[...]},
+      {"stepNumber":3,"shapes":[...]},
+      {"stepNumber":4,"shapes":[...]},
+      {"stepNumber":5,"shapes":[...]}
+    ]
+  },
+  "ctaLine": "...",
+  "ctaBannerText": "SUBSCRIBE OR ELSE! 👇",
+  "youtubeMeta": {
+    "title": "Easy Cute ... Drawing in 10 Seconds! ✏️✨",
+    "description": "Learn how to draw a super cute ... step-by-step in 10 seconds! Comment what I should draw next!",
+    "hashtags": ["#howtodraw","#kawaiidrawing","#easydrawing","#drawingtutorial","#shorts"]
+  }
+}`;
 
   const body = {
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
     generationConfig: {
-      temperature: 0.85,
+      temperature: 0.72,
       responseMimeType: 'application/json',
-      responseSchema: {
-        type: 'OBJECT',
-        properties: {
-          englishSubject: { type: 'STRING' },
-          hook: { type: 'STRING' },
-          steps: {
-            type: 'ARRAY',
-            items: {
-              type: 'OBJECT',
-              properties: {
-                stepNumber: { type: 'INTEGER' },
-                badgeText: { type: 'STRING' },
-                narration: { type: 'STRING' },
-                visualFocus: { type: 'STRING' },
-              },
-              required: ['stepNumber', 'badgeText', 'narration', 'visualFocus'],
-            },
-          },
-          ctaLine: { type: 'STRING' },
-          ctaBannerText: { type: 'STRING' },
-          youtubeMeta: {
-            type: 'OBJECT',
-            properties: {
-              title: { type: 'STRING' },
-              description: { type: 'STRING' },
-              hashtags: { type: 'ARRAY', items: { type: 'STRING' } },
-            },
-            required: ['title', 'description', 'hashtags'],
-          },
-        },
-        required: [
-          'englishSubject',
-          'hook',
-          'steps',
-          'ctaLine',
-          'ctaBannerText',
-          'youtubeMeta',
-        ],
-      },
     },
   };
 
@@ -271,7 +294,7 @@ Return ONLY valid JSON matching the requested schema.`;
 
   const textPart = data.candidates?.[0]?.content?.parts?.find((p) => p.text)?.text;
   if (!textPart) {
-    throw new Error('Gemini tidak mengembalikan script JSON.');
+    throw new Error('Gemini tidak mengembalikan script & blueprint JSON.');
   }
 
   let parsed: Record<string, unknown>;
@@ -286,12 +309,72 @@ Return ONLY valid JSON matching the requested schema.`;
 }
 
 /**
- * Generates an instant offline demo script (used ONLY in Local Dev Demo Mode for testing UI/MP4 export without an API key).
+ * Regenerates ONLY the programmatic 5-step vector drawing blueprint (fast ~3s Gemini Text call)
+ * while keeping the user's current narration, CTA, and 9:16 video frame intact!
+ */
+export async function regenerateVectorBlueprint(
+  currentScript: ShortsScriptPlan,
+  options?: { fetchImpl?: typeof fetch; apiKey?: string }
+): Promise<VectorDrawingBlueprint> {
+  const prompt = `Create a fresh, super adorable, slightly different cute kawaii 5-step programmatic vector drawing blueprint for "${currentScript.englishSubject}" that matches these 5 tutorial steps:
+1. ${currentScript.steps[0].narration}
+2. ${currentScript.steps[1].narration}
+3. ${currentScript.steps[2].narration}
+4. ${currentScript.steps[3].narration}
+5. ${currentScript.steps[4].narration}
+
+${BLUEPRINT_DSL_SPEC}
+
+Return ONLY valid JSON for the blueprint object:
+{"canvasSize":1000,"layoutNotes":"...","primaryColor":"#...","accentColor":"#...","stepGroups":[{"stepNumber":1,"shapes":[...]},...]}`;
+
+  const { data } = await callGeminiGenerateContent(
+    APP_CONFIG.models.text,
+    {
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: {
+        temperature: 0.88,
+        responseMimeType: 'application/json',
+      },
+    },
+    options
+  );
+
+  const textPart = data.candidates?.[0]?.content?.parts?.find((p) => p.text)?.text;
+  if (!textPart) {
+    throw new Error('Gemini tidak mengembalikan blueprint gambar baru.');
+  }
+  const cleaned = textPart.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+  const parsed = JSON.parse(cleaned) as unknown;
+  return sanitizeVectorBlueprint(parsed, currentScript.englishSubject);
+}
+
+/**
+ * Generates an instant offline demo script + rich programmatic vector blueprint (Local Dev Demo Mode).
  */
 export function buildDemoScriptPlan(rawInput: string, forcedCtaStyle?: CtaStyle): ShortsScriptPlan {
   const style = forcedCtaStyle ?? getNextCtaStyle();
   const clean = rawInput.trim() || 'cute chubby cat';
   const fb = CTA_FALLBACK_LINES[style];
+  const blueprint = getDemoVectorBlueprint(clean);
+  const lower = clean.toLowerCase();
+
+  const stepNarration2 = lower.includes('boba')
+    ? 'Add the cute pastel lid and straw!'
+    : lower.includes('frog')
+      ? 'Add two big round frog eyes and feet!'
+      : lower.includes('ghost')
+        ? 'Add two tiny wavy little arms!'
+        : 'Add cute ears, paws, and a curly tail!';
+
+  const stepNarration4 = lower.includes('boba')
+    ? 'Drop in yummy round boba pearls!'
+    : lower.includes('frog')
+      ? 'Draw the cute soft belly and nose!'
+      : lower.includes('ghost')
+        ? 'Add cute floating little stars nearby!'
+        : 'Add inner ears and cute little whiskers!';
+
   return sanitizeScriptPlan(
     {
       englishSubject: clean,
@@ -299,35 +382,36 @@ export function buildDemoScriptPlan(rawInput: string, forcedCtaStyle?: CtaStyle)
       steps: [
         {
           stepNumber: 1,
-          badgeText: 'STEP 1: CIRCLES',
-          narration: 'Start with two soft round circles!',
-          visualFocus: 'simple round geometric guide circles',
+          badgeText: 'STEP 1: BASIC SHAPE',
+          narration: 'Start with simple round shapes first!',
+          visualFocus: 'basic starter geometric shapes',
         },
         {
           stepNumber: 2,
-          badgeText: 'STEP 2: EARS & BODY',
-          narration: 'Add cute ears and chubby little paws!',
-          visualFocus: 'outer kawaii silhouette with cute ears and limbs',
+          badgeText: 'STEP 2: OUTER PARTS',
+          narration: stepNarration2,
+          visualFocus: 'outer attachments anchored to Step 1',
         },
         {
           stepNumber: 3,
           badgeText: 'STEP 3: KAWAII FACE',
-          narration: 'Pop in big sparkly eyes and a tiny smile!',
-          visualFocus: 'glossy kawaii eyes, tiny nose, and happy mouth',
+          narration: 'Pop in big sparkly eyes and a smile!',
+          visualFocus: 'glossy kawaii eyes and happy mouth',
         },
         {
           stepNumber: 4,
-          badgeText: 'STEP 4: BOLD INK',
-          narration: 'Trace cleanly with thick black marker lines!',
-          visualFocus: 'crisp clean bold black ink line art',
+          badgeText: 'STEP 4: DETAILS',
+          narration: stepNarration4,
+          visualFocus: 'cute finishing details',
         },
         {
           stepNumber: 5,
           badgeText: 'FINAL COLOR! ✨',
-          narration: 'Splash bright pastel colors and blush! Boom!',
+          narration: 'Color inside the lines and blush! Boom!',
           visualFocus: 'bright pastel coloring, rosy cheeks, and sparkles',
         },
       ],
+      blueprint,
       ctaLine: fb.line,
       ctaBannerText: fb.banner,
       youtubeMeta: {

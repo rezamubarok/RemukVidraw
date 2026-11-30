@@ -16,7 +16,7 @@ declare global {
 
 export const APP_CONFIG = {
   brandName: 'RemukVidraw',
-  version: '1.0.0',
+  version: '1.1.0',
   defaultAppsScriptUrl:
     'https://script.google.com/macros/s/AKfycbzX1XP-Tv6V4Ua74bmiMAhuAHjVE0qy9eEqIWNGTWiNmq3Ka8H0iWk9qwjiYg9JIWwL/exec',
   defaultAdminContactUrl: 'https://wa.me/6281234567890?text=Halo%20Admin%20RemukVidraw%2C%20saya%20butuh%20bantuan%20reset%20device%20lisensi.',

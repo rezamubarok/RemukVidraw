@@ -1,33 +1,32 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Play, Pause, RotateCcw, Eye, Volume2 } from 'lucide-react';
 import { APP_CONFIG } from '../config/appConfig';
-import {
-  createDrawSurfaceCache,
-  loadFramesAsImages,
-  renderShortsFrame,
-  traceArtworkFromImages,
-  type DrawSurfaceCache,
-} from '../engine/canvasRenderer';
-import type { TracedArtwork } from '../engine/strokeTracer';
-import type { AudioMixResult, GeneratedFrame, ShortsScriptPlan, VideoTimeline } from '../types/project';
+import { loadSingleImage, renderShortsFrame } from '../engine/canvasRenderer';
+import type { CompiledVectorDrawing } from '../engine/vectorDrawingEngine';
+import type {
+  AudioMixResult,
+  GeneratedVideoFrame,
+  ShortsScriptPlan,
+  VideoTimeline,
+} from '../types/project';
 
 interface ShortsPreviewPlayerProps {
   script: ShortsScriptPlan;
-  frames: GeneratedFrame[];
+  compiledDrawing: CompiledVectorDrawing;
+  videoFrame: GeneratedVideoFrame | null;
   timeline: VideoTimeline;
   audioMix: AudioMixResult;
 }
 
 export const ShortsPreviewPlayer: React.FC<ShortsPreviewPlayerProps> = ({
   script,
-  frames,
+  compiledDrawing,
+  videoFrame,
   timeline,
   audioMix,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const imagesRef = useRef<HTMLImageElement[]>([]);
-  const tracedRef = useRef<TracedArtwork | null>(null);
-  const surfaceCacheRef = useRef<DrawSurfaceCache | null>(null);
+  const frameImgRef = useRef<HTMLImageElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const audioSrcRef = useRef<AudioBufferSourceNode | null>(null);
@@ -37,44 +36,45 @@ export const ShortsPreviewPlayer: React.FC<ShortsPreviewPlayerProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [showSafeZone, setShowSafeZone] = useState(false);
-  const [imagesReady, setImagesReady] = useState(false);
+  const [frameReady, setFrameReady] = useState(false);
 
-  // Load images & trace precision stroke vectors whenever frames update
+  // Load 9:16 AI Video Frame / Bingkai image whenever it updates
   useEffect(() => {
     let cancelled = false;
-    setImagesReady(false);
-    loadFramesAsImages(frames.map((f) => f.dataUrl))
-      .then((imgs) => {
+    if (!videoFrame?.dataUrl) {
+      frameImgRef.current = null;
+      setFrameReady(true);
+      return;
+    }
+    setFrameReady(false);
+    loadSingleImage(videoFrame.dataUrl)
+      .then((img) => {
         if (cancelled) return;
-        imagesRef.current = imgs;
-        if (imgs.length >= 2) {
-          tracedRef.current = traceArtworkFromImages(imgs, 900);
-          if (!surfaceCacheRef.current) {
-            surfaceCacheRef.current = createDrawSurfaceCache(900);
-          }
-        }
-        setImagesReady(true);
+        frameImgRef.current = img;
+        setFrameReady(true);
       })
       .catch(() => {
-        // Ignore broken partial load
+        if (!cancelled) {
+          frameImgRef.current = null;
+          setFrameReady(true);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [frames]);
+  }, [videoFrame]);
 
   // Draw static frame when paused or seeking
   useEffect(() => {
-    if (!imagesReady || isPlaying) return;
+    if (!frameReady || isPlaying) return;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!ctx) return;
-    renderShortsFrame(ctx, currentTime, script, timeline, imagesRef.current, {
+    renderShortsFrame(ctx, currentTime, script, timeline, compiledDrawing, {
       showSafeZoneOverlay: showSafeZone,
-      tracedArtwork: tracedRef.current,
-      surfaceCache: surfaceCacheRef.current,
+      frameBgImage: frameImgRef.current,
     });
-  }, [imagesReady, isPlaying, currentTime, script, timeline, showSafeZone]);
+  }, [frameReady, isPlaying, currentTime, script, timeline, compiledDrawing, showSafeZone]);
 
   const stopPlayback = () => {
     if (rafRef.current !== null) {
@@ -102,14 +102,13 @@ export const ShortsPreviewPlayer: React.FC<ShortsPreviewPlayerProps> = ({
     };
   }, []);
 
-  // Stop if audioMix changes (e.g. user regenerated voice or adjusted pitch)
   useEffect(() => {
     stopPlayback();
     setCurrentTime(0);
   }, [audioMix]);
 
   const startPlayback = async (startOffset = currentTime) => {
-    if (!imagesReady) return;
+    if (!frameReady) return;
     stopPlayback();
 
     const offset =
@@ -144,11 +143,10 @@ export const ShortsPreviewPlayer: React.FC<ShortsPreviewPlayerProps> = ({
           Math.min(timeline.totalDurationSec, t),
           script,
           timeline,
-          imagesRef.current,
+          compiledDrawing,
           {
             showSafeZoneOverlay: showSafeZone,
-            tracedArtwork: tracedRef.current,
-            surfaceCache: surfaceCacheRef.current,
+            frameBgImage: frameImgRef.current,
           }
         );
       }
@@ -167,11 +165,8 @@ export const ShortsPreviewPlayer: React.FC<ShortsPreviewPlayerProps> = ({
   };
 
   const handleTogglePlay = () => {
-    if (isPlaying) {
-      stopPlayback();
-    } else {
-      startPlayback(currentTime);
-    }
+    if (isPlaying) stopPlayback();
+    else startPlayback(currentTime);
   };
 
   const handleRestart = () => {
@@ -221,7 +216,7 @@ export const ShortsPreviewPlayer: React.FC<ShortsPreviewPlayerProps> = ({
           className="w-full h-full object-contain cursor-pointer"
         />
 
-        {!isPlaying && imagesReady && (
+        {!isPlaying && frameReady && (
           <button
             type="button"
             onClick={handleTogglePlay}
@@ -270,7 +265,7 @@ export const ShortsPreviewPlayer: React.FC<ShortsPreviewPlayerProps> = ({
           <span className="inline-flex items-center gap-1">
             <Volume2 className="w-3.5 h-3.5 text-amber-400" />
             Squeaky {audioMix.effectivePlaybackRate.toFixed(2)}x{' '}
-            {audioMix.sfxEnabled ? '+ SFX Transisi' : '(Tanpa SFX)'}
+            {audioMix.sfxEnabled ? '+ SFX (Tanpa BGM)' : '(Tanpa SFX)'}
           </span>
           <span>1080×1920 • 30fps</span>
         </div>

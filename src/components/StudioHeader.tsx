@@ -40,7 +40,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
-              Ketik objek → Auto 5 Frame Kawaii + Suara Squeaky + CTA US → Pure MP4
+              Ketik objek → Gambar Vektor 5-Step + Bingkai AI 9:16 + Suara Squeaky → Pure MP4
             </p>
           </div>
         </div>

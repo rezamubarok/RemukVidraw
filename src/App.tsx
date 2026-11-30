@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Sparkles } from 'lucide-react';
 import { APP_CONFIG } from './config/appConfig';
 import { LicenseGate } from './components/LicenseGate';
@@ -20,11 +20,11 @@ import {
   CTA_FALLBACK_LINES,
   generateShortsScript,
   getNextCtaStyle,
+  regenerateVectorBlueprint,
 } from './services/scriptGenerator';
 import {
-  generateFiveKawaiiFrames,
-  generateOfflineDemoFrames,
-  regenerateSingleFrame,
+  generateAiVideoFrame,
+  generateProceduralVideoFrame,
 } from './services/frameGenerator';
 import {
   computeSqueakyPlaybackRate,
@@ -32,6 +32,7 @@ import {
   generateOfflineDemoPcm,
   renderMasterSqueakyMix,
 } from './services/audioEngine';
+import { compileVectorBlueprint } from './engine/vectorDrawingEngine';
 import { buildVideoTimeline } from './engine/timelineBuilder';
 import {
   exportPureMp4,
@@ -41,7 +42,8 @@ import {
 } from './engine/mp4Exporter';
 import type {
   AudioMixResult,
-  GeneratedFrame,
+  FrameThemeId,
+  GeneratedVideoFrame,
   GenerationProgress,
   LicenseSession,
   ShortsScriptPlan,
@@ -66,9 +68,13 @@ export const App: React.FC = () => {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   const [script, setScript] = useState<ShortsScriptPlan | null>(null);
-  const [frames, setFrames] = useState<GeneratedFrame[]>([]);
+  const [frameTheme, setFrameTheme] = useState<FrameThemeId>('cozy_desk');
+  const [videoFrame, setVideoFrame] = useState<GeneratedVideoFrame | null>(null);
   const [timeline, setTimeline] = useState<VideoTimeline | null>(null);
   const [audioMix, setAudioMix] = useState<AudioMixResult | null>(null);
+
+  const [isGeneratingVideoFrame, setIsGeneratingVideoFrame] = useState(false);
+  const [isRegeneratingDrawing, setIsRegeneratingDrawing] = useState(false);
 
   // Audio controls
   const [squeakyPitch, setSqueakyPitch] = useState<number>(APP_CONFIG.tts.defaultSqueakyPitch);
@@ -80,7 +86,12 @@ export const App: React.FC = () => {
   const [exportProgress, setExportProgress] = useState<Mp4ExportProgress | null>(null);
   const [lastExport, setLastExport] = useState<Mp4ExportResult | null>(null);
 
-  // Restore saved license session if fingerprint still matches this browser
+  // Compile programmatic vector blueprint deterministically whenever script.blueprint updates
+  const compiledDrawing = useMemo(
+    () => (script ? compileVectorBlueprint(script.blueprint) : null),
+    [script]
+  );
+
   useEffect(() => {
     const saved = loadSavedSession();
     if (!saved) {
@@ -138,8 +149,8 @@ export const App: React.FC = () => {
     try {
       setProgress({
         stage: 'scripting',
-        message: 'Gemini sedang menyusun script English US & CTA agresif...',
-        percent: 12,
+        message: 'Gemini Text sedang menyusun script US + blueprint gambar vektor 5-step...',
+        percent: 16,
       });
 
       const nextScript = await generateShortsScript(promptInput);
@@ -147,28 +158,17 @@ export const App: React.FC = () => {
 
       setProgress({
         stage: 'frames',
-        message: 'Menyiapkan 5 frame Kawaii (Reverse-Anchored 5→1 agar super konsisten)...',
-        percent: 24,
+        message: 'Gemini Image sedang men-generate bingkai video 9:16 sesuai tema...',
+        percent: 48,
       });
 
-      const nextFrames = await generateFiveKawaiiFrames(nextScript, (stepNum, doneCount) => {
-        const pct = 24 + Math.round((doneCount / 5) * 52);
-        setProgress({
-          stage: 'frames',
-          message:
-            doneCount < 5
-              ? `Menggambar Frame Step ${stepNum} / 5 (Kawaii Cartoon)...`
-              : 'Semua 5 frame selesai & terkunci konsisten!',
-          percent: pct,
-          currentFrameStep: stepNum,
-        });
-      });
-      setFrames(nextFrames);
+      const nextFrame = await generateAiVideoFrame(nextScript.englishSubject, frameTheme);
+      setVideoFrame(nextFrame);
 
       setProgress({
         stage: 'audio',
-        message: 'Membuat suara TTS AI Gemini Squeaky + SFX transisi...',
-        percent: 82,
+        message: 'Gemini TTS sedang membuat suara Squeaky + SFX transisi (tanpa BGM)...',
+        percent: 78,
       });
 
       const fullNarration = buildFullNarrationText(nextScript);
@@ -200,24 +200,24 @@ export const App: React.FC = () => {
     try {
       setProgress({
         stage: 'scripting',
-        message: 'Menyiapkan Demo Offline (tanpa API Key)...',
-        percent: 30,
+        message: 'Menyusun blueprint gambar programatik 5-step (Demo Offline)...',
+        percent: 35,
       });
       const demoScript = buildDemoScriptPlan(promptInput);
       setScript(demoScript);
 
       setProgress({
         stage: 'frames',
-        message: 'Merender & men-trace vektor garis-demi-garis Kawaii demo...',
-        percent: 60,
+        message: 'Membuat bingkai video 9:16 tema terpilih...',
+        percent: 65,
       });
-      const demoFrames = await generateOfflineDemoFrames(demoScript);
-      setFrames(demoFrames);
+      const demoFrame = generateProceduralVideoFrame(frameTheme);
+      setVideoFrame(demoFrame);
 
       setProgress({
         stage: 'audio',
-        message: 'Menyusun suara demo squeaky + SFX transisi...',
-        percent: 85,
+        message: 'Menyusun SFX goresan pensil + pop + sparkle (tanpa BGM)...',
+        percent: 88,
       });
       const demoPcm = generateOfflineDemoPcm(14.6, 24000);
       await rebuildMixAndTimeline(demoScript, demoPcm, 24000, squeakyPitch, sfxEnabled);
@@ -233,20 +233,38 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleRegenerateFrame = async (stepNumber: 1 | 2 | 3 | 4 | 5) => {
-    if (!script || frames.length !== 5) return;
+  const handleSelectFrameTheme = (nextTheme: FrameThemeId) => {
+    setFrameTheme(nextTheme);
+    setVideoFrame(generateProceduralVideoFrame(nextTheme));
+  };
+
+  const handleGenerateAiVideoFrame = async () => {
+    if (!script) return;
+    setIsGeneratingVideoFrame(true);
     setErrorBanner(null);
-    setFrames((prev) =>
-      prev.map((f) => ({ ...f, isRegenerating: stepNumber === 4 ? f.stepNumber <= 4 : true }))
-    );
     try {
-      const refreshedAll = await regenerateSingleFrame(stepNumber, frames, script);
-      setFrames(refreshedAll.map((f) => ({ ...f, isRegenerating: false })));
+      const nextFrame = await generateAiVideoFrame(script.englishSubject, frameTheme);
+      setVideoFrame(nextFrame);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Gagal membuat bingkai video AI.');
+    } finally {
+      setIsGeneratingVideoFrame(false);
+    }
+  };
+
+  const handleRegenerateDrawingBlueprint = async () => {
+    if (!script) return;
+    setIsRegeneratingDrawing(true);
+    setErrorBanner(null);
+    try {
+      const nextBlueprint = await regenerateVectorBlueprint(script);
+      setScript({ ...script, blueprint: nextBlueprint });
     } catch (err) {
       setErrorBanner(
-        err instanceof Error ? err.message : `Gagal mengulang Frame Step ${stepNumber}.`
+        err instanceof Error ? err.message : 'Gagal menyusun ulang desain gambar programatik.'
       );
-      setFrames((prev) => prev.map((f) => ({ ...f, isRegenerating: false })));
+    } finally {
+      setIsRegeneratingDrawing(false);
     }
   };
 
@@ -312,7 +330,7 @@ export const App: React.FC = () => {
   };
 
   const handleExportMp4 = async () => {
-    if (!script || !timeline || !audioMix || frames.length !== 5) return;
+    if (!script || !timeline || !audioMix || !compiledDrawing) return;
     setIsExporting(true);
     setErrorBanner(null);
     setExportProgress({
@@ -325,7 +343,8 @@ export const App: React.FC = () => {
       const res = await exportPureMp4(
         script,
         timeline,
-        frames.map((f) => f.dataUrl),
+        compiledDrawing,
+        videoFrame?.dataUrl ?? null,
         audioMix.mixedBuffer,
         (p) => setExportProgress(p)
       );
@@ -356,7 +375,7 @@ export const App: React.FC = () => {
     progress.stage === 'audio' ||
     isExporting;
 
-  const hasResult = Boolean(script && frames.length === 5 && timeline && audioMix);
+  const hasResult = Boolean(script && compiledDrawing && timeline && audioMix);
 
   return (
     <div className="min-h-screen bg-[#090d16] text-slate-100 pb-16">
@@ -390,19 +409,20 @@ export const App: React.FC = () => {
 
         <GenerationStepper progress={progress} />
 
-        {hasResult && script && timeline && audioMix ? (
+        {hasResult && script && compiledDrawing && timeline && audioMix ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left column: 9:16 Live Preview */}
             <div className="lg:col-span-4 lg:sticky lg:top-24">
               <ShortsPreviewPlayer
                 script={script}
-                frames={frames}
+                compiledDrawing={compiledDrawing}
+                videoFrame={videoFrame}
                 timeline={timeline}
                 audioMix={audioMix}
               />
             </div>
 
-            {/* Right column: Quick-Fix + Export & YT Shorts Kit */}
+            {/* Right column: Export & Upload Kit + AI Bingkai + 5-Step Programmatic Drawing */}
             <div className="lg:col-span-8 space-y-6">
               <ExportKitPanel
                 script={script}
@@ -414,12 +434,18 @@ export const App: React.FC = () => {
 
               <QuickFixPanel
                 script={script}
-                frames={frames}
+                compiledDrawing={compiledDrawing}
+                videoFrame={videoFrame}
+                frameTheme={frameTheme}
+                onSelectFrameTheme={handleSelectFrameTheme}
+                onGenerateAiVideoFrame={handleGenerateAiVideoFrame}
+                isGeneratingVideoFrame={isGeneratingVideoFrame}
+                onRegenerateDrawingBlueprint={handleRegenerateDrawingBlueprint}
+                isRegeneratingDrawing={isRegeneratingDrawing}
                 squeakyPitch={squeakyPitch}
                 sfxEnabled={sfxEnabled}
                 onSqueakyPitchChange={handlePitchChange}
                 onToggleSfx={handleToggleSfx}
-                onRegenerateFrame={handleRegenerateFrame}
                 onUpdateScript={handleUpdateScript}
                 onShuffleCta={handleShuffleCta}
                 onRegenerateVoice={handleRegenerateVoice}
@@ -435,13 +461,14 @@ export const App: React.FC = () => {
                 <Sparkles className="w-7 h-7 text-amber-400" />
               </div>
               <h2 className="text-lg font-bold text-white">
-                Siap Bikin YouTube Shorts Tutorial Menggambar Basic!
+                Siap Bikin YouTube Shorts Tutorial Menggambar Programatik!
               </h2>
               <p className="text-sm text-slate-400 max-w-xl mx-auto">
-                Cukup ketik objek apa pun di atas (boleh Bahasa Indonesia atau Inggris), lalu klik{' '}
-                <strong className="text-amber-300">Generate Shorts</strong>. RemukVidraw otomatis
-                membuat 5 frame Cute Kawaii konsisten, suara TTS Gemini <i>squeaky</i>, SFX
-                transisi, caption US, dan CTA agresif — siap export ke <b>MP4 Murni 1080×1920</b>.
+                Ketik objek apa pun di atas, lalu klik{' '}
+                <strong className="text-amber-300">Generate Shorts</strong>. Gemini Text menyusun
+                <b> gambar vektor 5-step presisi</b> (dari lingkaran dasar → wajah → warna), Gemini
+                Image membuat <b>bingkai video 9:16</b>, dan Gemini TTS membuat suara{' '}
+                <i>squeaky</i> + SFX — siap export ke <b>MP4 Murni 1080×1920</b>.
               </p>
             </div>
           )

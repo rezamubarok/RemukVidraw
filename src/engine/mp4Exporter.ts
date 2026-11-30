@@ -1,14 +1,8 @@
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import { APP_CONFIG } from '../config/appConfig';
 import type { ShortsScriptPlan, VideoTimeline } from '../types/project';
-import {
-  createDrawSurfaceCache,
-  loadFramesAsImages,
-  renderShortsFrame,
-  traceArtworkFromImages,
-  type DrawSurfaceCache,
-} from './canvasRenderer';
-import type { TracedArtwork } from './strokeTracer';
+import { loadSingleImage, renderShortsFrame } from './canvasRenderer';
+import type { CompiledVectorDrawing } from './vectorDrawingEngine';
 
 export interface Mp4ExportResult {
   blob: Blob;
@@ -92,15 +86,11 @@ async function probeAudioConfig(sampleRate: number, numberOfChannels: number, bi
   return null;
 }
 
-/**
- * Fallback real-time MediaRecorder MP4 export for browsers without WebCodecs AAC/H.264 support.
- */
 async function exportViaMediaRecorderFallback(
   script: ShortsScriptPlan,
   timeline: VideoTimeline,
-  images: HTMLImageElement[],
-  tracedArtwork: TracedArtwork,
-  surfaceCache: DrawSurfaceCache,
+  compiledDrawing: CompiledVectorDrawing,
+  frameBgImage: HTMLImageElement | null,
   audioBuffer: AudioBuffer,
   onProgress?: (p: Mp4ExportProgress) => void
 ): Promise<Mp4ExportResult> {
@@ -166,10 +156,9 @@ async function exportViaMediaRecorderFallback(
   while (true) {
     const elapsedMs = performance.now() - startWall;
     const elapsedSec = Math.min(timeline.totalDurationSec, elapsedMs / 1000);
-    renderShortsFrame(ctx, elapsedSec, script, timeline, images, {
+    renderShortsFrame(ctx, elapsedSec, script, timeline, compiledDrawing, {
       showSafeZoneOverlay: false,
-      tracedArtwork,
-      surfaceCache,
+      frameBgImage,
     });
     onProgress?.({
       phase: 'encoding_video',
@@ -199,24 +188,23 @@ async function exportViaMediaRecorderFallback(
 
 /**
  * Exports a pure, YouTube-Shorts-ready 1080x1920 30fps .mp4 (H.264 + AAC) 100% client-side.
- * Works natively inside Gemini Canvas iframes with ZERO SharedArrayBuffer requirement.
+ * Renders the AI 9:16 video frame + programmatic vector drawing + floating pencil/marker + Squeaky VO + SFX.
  */
 export async function exportPureMp4(
   script: ShortsScriptPlan,
   timeline: VideoTimeline,
-  frameDataUrls: string[],
+  compiledDrawing: CompiledVectorDrawing,
+  videoFrameDataUrl: string | null,
   audioBuffer: AudioBuffer,
   onProgress?: (progress: Mp4ExportProgress) => void
 ): Promise<Mp4ExportResult> {
   onProgress?.({
     phase: 'preparing',
     percent: 4,
-    label: 'Menyiapkan frame & encoder MP4...',
+    label: 'Menyiapkan bingkai video & encoder MP4...',
   });
 
-  const images = await loadFramesAsImages(frameDataUrls);
-  const tracedArtwork = traceArtworkFromImages(images, 900);
-  const surfaceCache = createDrawSurfaceCache(900);
+  const frameBgImage = videoFrameDataUrl ? await loadSingleImage(videoFrameDataUrl) : null;
 
   const W = APP_CONFIG.video.width;
   const H = APP_CONFIG.video.height;
@@ -229,14 +217,12 @@ export async function exportPureMp4(
     APP_CONFIG.video.audioBitrate
   );
 
-  // Automatic fallback if WebCodecs is unsupported in this browser
   if (!videoProbe || !audioProbe) {
     return exportViaMediaRecorderFallback(
       script,
       timeline,
-      images,
-      tracedArtwork,
-      surfaceCache,
+      compiledDrawing,
+      frameBgImage,
       audioBuffer,
       onProgress
     );
@@ -245,11 +231,7 @@ export async function exportPureMp4(
   const target = new ArrayBufferTarget();
   const muxer = new Muxer({
     target,
-    video: {
-      codec: 'avc',
-      width: W,
-      height: H,
-    },
+    video: { codec: 'avc', width: W, height: H },
     audio: {
       codec: audioProbe.muxerCodec,
       numberOfChannels: audioBuffer.numberOfChannels,
@@ -276,7 +258,6 @@ export async function exportPureMp4(
   });
   audioEncoder.configure(audioProbe.config);
 
-  // 1. Render & encode all 30fps video frames offline (faster than real-time!)
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
@@ -290,10 +271,9 @@ export async function exportPureMp4(
     if (encoderError) throw encoderError;
 
     const timeSec = i / fps;
-    renderShortsFrame(ctx, timeSec, script, timeline, images, {
+    renderShortsFrame(ctx, timeSec, script, timeline, compiledDrawing, {
       showSafeZoneOverlay: false,
-      tracedArtwork,
-      surfaceCache,
+      frameBgImage,
     });
 
     const timestampUs = i * frameDurationUs;
@@ -306,7 +286,6 @@ export async function exportPureMp4(
     videoEncoder.encode(videoFrame, { keyFrame: isKeyFrame });
     videoFrame.close();
 
-    // Respect encoder backpressure & keep UI responsive
     if (videoEncoder.encodeQueueSize > 8) {
       while (videoEncoder.encodeQueueSize > 4) {
         await sleep(6);
@@ -325,7 +304,6 @@ export async function exportPureMp4(
     }
   }
 
-  // 2. Encode mixed Squeaky TTS + SFX audio track into AAC
   onProgress?.({
     phase: 'encoding_audio',
     percent: 85,

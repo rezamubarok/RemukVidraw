@@ -7,9 +7,9 @@ interface GenerationStepperProps {
 }
 
 const STEPS = [
-  { key: 'scripting', label: '1. Susun Script US & CTA Agresif' },
-  { key: 'frames', label: '2. Generate 5 Frame Kawaii (5→1)' },
-  { key: 'audio', label: '3. Buat Suara Squeaky + SFX' },
+  { key: 'scripting', label: '1. Script US & Vektor 5-Step (Gemini Text)' },
+  { key: 'frames', label: '2. Generate Bingkai Video 9:16 (Gemini Image)' },
+  { key: 'audio', label: '3. Suara Squeaky + SFX (Tanpa BGM)' },
   { key: 'ready', label: '4. Sinkronisasi & Siap Export MP4' },
 ] as const;
 
