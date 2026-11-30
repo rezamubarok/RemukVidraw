@@ -172,4 +172,63 @@ describe('vectorDrawingEngine', () => {
     expect(kawaiiShapes.some((s) => s.type === 'kawaiiEye')).toBe(true);
     expect(kawaiiShapes.some((s) => s.type === 'kawaiiSmile')).toBe(true);
   });
+
+  it('keeps eyes & mouth on "orange tiger" and NEVER fills empty space inside open curved tails', () => {
+    const tigerBp = sanitizeVectorBlueprint(
+      {
+        primaryColor: '#FF9F1C',
+        accentColor: '#3D1808',
+        stepGroups: [
+          { stepNumber: 1, shapes: [{ type: 'circle', cx: 500, cy: 400, r: 160, fillColor: '#FF9F1C', zOrder: 'front' }] },
+          {
+            stepNumber: 2,
+            shapes: [
+              // Open curved tail that accidentally has fillColor -> MUST NOT create a colorFill blob!
+              { type: 'cubic', x1: 620, y1: 640, cx1: 780, cy1: 620, cx2: 790, cy2: 460, x2: 700, y2: 490, fillColor: '#FF9F1C' },
+              // Open path without Z that accidentally has fillColor -> MUST NOT fill!
+              {
+                type: 'path',
+                commands: [
+                  { op: 'M', x: 350, y: 600 },
+                  { op: 'Q', cx: 250, cy: 520, x: 320, y: 450 },
+                ],
+                fillColor: '#FF9F1C',
+              },
+            ],
+          },
+          {
+            stepNumber: 3,
+            shapes: [
+              { type: 'kawaiiEye', cx: 440, cy: 390, r: 24 },
+              { type: 'kawaiiEye', cx: 560, cy: 390, r: 24 },
+              { type: 'kawaiiSmile', cx: 500, cy: 440, width: 60, style: 'cat' },
+            ],
+          },
+          { stepNumber: 4, shapes: [{ type: 'ellipse', cx: 500, cy: 445, rx: 52, ry: 34, fillColor: '#FFF5E1' }] },
+          { stepNumber: 5, shapes: [{ type: 'sparkle', cx: 250, cy: 250, r: 24 }] },
+        ],
+      },
+      'harimau friendly orange tiger'
+    );
+
+    const tigerShapes = tigerBp.stepGroups.flatMap((g) => g.shapes);
+    // "orange" in "orange tiger" must NOT trigger fruit face stripping!
+    expect(tigerShapes.filter((s) => s.type === 'kawaiiEye')).toHaveLength(2);
+    expect(tigerShapes.filter((s) => s.type === 'kawaiiSmile')).toHaveLength(1);
+
+    const compiled = compileVectorBlueprint(tigerBp);
+    // Only the closed head circle + closed muzzle ellipse should be filled (2 fills), NOT the 2 open tail curves!
+    expect(compiled.colorFills).toHaveLength(2);
+    // Stage 2 strokes are the two open curves -> neither may occludeClosed or have linkedFillId
+    const tailStroke1 = compiled.strokes[1];
+    const tailStroke2 = compiled.strokes[2];
+    expect(tailStroke1.occludeClosed).toBe(false);
+    expect(tailStroke1.linkedFillId).toBeUndefined();
+    expect(tailStroke2.occludeClosed).toBe(false);
+    expect(tailStroke2.linkedFillId).toBeUndefined();
+    // Eyes & smile zRank (5) must sit cleanly ABOVE Step 4 muzzle detail (4)!
+    const eyeStroke = compiled.strokes[3];
+    const muzzleStroke = compiled.strokes[6];
+    expect(eyeStroke.zRank).toBeGreaterThan(muzzleStroke.zRank);
+  });
 });

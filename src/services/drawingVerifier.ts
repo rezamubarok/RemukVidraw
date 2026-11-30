@@ -133,12 +133,13 @@ export async function verifyRenderedDrawingWithVision(
   const prompt = `You are a strict children's-book illustration art director.
 Look carefully at this rendered vector drawing. It is supposed to be: "${englishSubject}".
 
-Evaluate strictly against ALL 5 criteria:
+Evaluate strictly against ALL 6 criteria:
 1. RECOGNIZABILITY: Would a 6-year-old child IMMEDIATELY recognize this as "${englishSubject}"?
-2. NO DUPLICATE FEATURES (CRITICAL!): Check carefully for TWO mouths (e.g. a cat "w" smile drawn on top of a crocodile snout/jaw or bird beak!), extra eyes, or floating/detached limbs. If there are duplicate mouths or wrong species anatomy (like a cat mouth on a crocodile/shark/mermaid/bird), you MUST mark isRecognizable: false and score <= 4!
+2. LIVING CREATURE FACE CHECK (CRITICAL!): If "${englishSubject}" is an animal, person, or living character (tiger, cat, crocodile, fish, bird, mermaid, etc.), it MUST have clearly visible eyes AND exactly ONE species-accurate mouth/jaw/beak! If eyes or mouth are missing/hidden, OR if there are TWO mouths (e.g. a cat "w" smile on top of a crocodile jaw or bird beak!), you MUST mark isRecognizable: false and score <= 4!
 3. NO UNWANTED KAWAII FACE ON FRUITS/OBJECTS (CRITICAL!): If "${englishSubject}" is a fruit, vegetable, plant, flower, food, vehicle, building, or inanimate object AND the subject name does NOT explicitly contain "kawaii" or "smiling", check if the image wrongly has cartoon eyes, a mouth, or rosy blush cheeks. If it wrongly has a face, you MUST mark isRecognizable: false, score <= 4, and instruct to remove ALL eyes, mouth, and blush!
-4. CLEAN LAYERING & PROPORTIONS: All parts properly connected with NO messy X-ray overlapping lines.
-5. BOLD VIBRANT COLORS: High-contrast kid-friendly colors.
+4. NO ACCIDENTAL FILL INSIDE OPEN CURVES/TAILS: Check if curved tails or half-circle lines accidentally fill empty space with a solid D-shaped blob of color. If so, score <= 5 and instruct to use a closed two-sided "path" with "Z" or remove fillColor!
+5. CLEAN LAYERING & PROPORTIONS: All parts properly connected with NO messy X-ray overlapping lines.
+6. BOLD VIBRANT COLORS: High-contrast kid-friendly colors.
 
 Return ONLY valid JSON:
 {

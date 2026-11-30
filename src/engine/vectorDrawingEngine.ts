@@ -573,8 +573,10 @@ export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): Compi
         const zRank = zOrderToRank(sh.zOrder, defaultRank);
         const { points: pts, isClosed } = samplePathCommands(sh.commands);
         if (pts.length >= 2) {
-          const fillId = sh.fillColor
-            ? pushColorFill(isClosed ? pts : [...pts, { ...pts[0] }], sh.fillColor, zRank)
+          // NEVER fill open paths (prevents coloring empty space inside open curved tails/lines!)
+          const canFill = isClosed && pts.length >= 4 && sh.commands.length >= 3;
+          const fillId = canFill && sh.fillColor
+            ? pushColorFill(pts, sh.fillColor, zRank)
             : undefined;
           strokes.push({
             id: nextStrokeId++,
@@ -583,7 +585,7 @@ export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): Compi
             length: polyLength(pts),
             strokeColor: sh.strokeColor || '#0F172A',
             lineWidth: sh.lineWidth || 13,
-            occludeClosed: Boolean(isClosed || sh.fillColor),
+            occludeClosed: canFill,
             zRank,
             linkedFillId: fillId,
           });
@@ -672,9 +674,10 @@ export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): Compi
       } else if (sh.type === 'quad') {
         const zRank = zOrderToRank(sh.zOrder, defaultRank);
         const pts = sampleQuad(sh.x1, sh.y1, sh.cx, sh.cy, sh.x2, sh.y2);
-        if (sh.close) pts.push({ x: sh.x1, y: sh.y1 });
-        const fillContour = [...pts, { x: sh.x1, y: sh.y1 }];
-        const fillId = sh.fillColor ? pushColorFill(fillContour, sh.fillColor, zRank) : undefined;
+        const isClosed = Boolean(sh.close);
+        if (isClosed) pts.push({ x: sh.x1, y: sh.y1 });
+        // NEVER fill an open curved stroke (e.g. curved tail or semicircle line) — only closed shapes!
+        const fillId = isClosed && sh.fillColor ? pushColorFill(pts, sh.fillColor, zRank) : undefined;
         strokes.push({
           id: nextStrokeId++,
           stage,
@@ -682,16 +685,17 @@ export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): Compi
           length: polyLength(pts),
           strokeColor: sh.strokeColor || '#0F172A',
           lineWidth: sh.lineWidth || 13,
-          occludeClosed: Boolean(sh.close || sh.fillColor),
+          occludeClosed: isClosed,
           zRank,
           linkedFillId: fillId,
         });
       } else if (sh.type === 'cubic') {
         const zRank = zOrderToRank(sh.zOrder, defaultRank);
         const pts = sampleCubic(sh.x1, sh.y1, sh.cx1, sh.cy1, sh.cx2, sh.cy2, sh.x2, sh.y2);
-        if (sh.close) pts.push({ x: sh.x1, y: sh.y1 });
-        const fillContour = [...pts, { x: sh.x1, y: sh.y1 }];
-        const fillId = sh.fillColor ? pushColorFill(fillContour, sh.fillColor, zRank) : undefined;
+        const isClosed = Boolean(sh.close);
+        if (isClosed) pts.push({ x: sh.x1, y: sh.y1 });
+        // NEVER fill an open curved stroke (e.g. S-curved tail) — only closed shapes!
+        const fillId = isClosed && sh.fillColor ? pushColorFill(pts, sh.fillColor, zRank) : undefined;
         strokes.push({
           id: nextStrokeId++,
           stage,
@@ -699,16 +703,19 @@ export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): Compi
           length: polyLength(pts),
           strokeColor: sh.strokeColor || '#0F172A',
           lineWidth: sh.lineWidth || 13,
-          occludeClosed: Boolean(sh.close || sh.fillColor),
+          occludeClosed: isClosed,
           zRank,
           linkedFillId: fillId,
         });
       } else if (sh.type === 'polygon') {
         const zRank = zOrderToRank(sh.zOrder, defaultRank);
-        const pts = samplePolygon(sh.points, sh.close !== false, Boolean(sh.smooth));
+        const isClosed = sh.close !== false;
+        const pts = samplePolygon(sh.points, isClosed, Boolean(sh.smooth));
         if (pts.length >= 2) {
-          const isClosed = sh.close !== false;
-          const fillId = sh.fillColor ? pushColorFill(pts, sh.fillColor, zRank) : undefined;
+          const fillId =
+            isClosed && pts.length >= 3 && sh.fillColor
+              ? pushColorFill(pts, sh.fillColor, zRank)
+              : undefined;
           strokes.push({
             id: nextStrokeId++,
             stage,
@@ -716,7 +723,7 @@ export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): Compi
             length: polyLength(pts),
             strokeColor: sh.strokeColor || '#0F172A',
             lineWidth: sh.lineWidth || 14,
-            occludeClosed: isClosed,
+            occludeClosed: isClosed && pts.length >= 3,
             zRank,
             linkedFillId: fillId,
           });
@@ -734,7 +741,8 @@ export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): Compi
           occludeClosed: true,
           fillAfterDraw: '#0F172A',
           highlightDot: { cx: sh.cx - r * 0.3, cy: sh.cy - r * 0.3, r: Math.max(4, r * 0.32) },
-          zRank: 3,
+          // Always render eyes above Step 4 details (zRank 4) so muzzles/stripes never cover eyes!
+          zRank: 5,
         });
       } else if (sh.type === 'kawaiiSmile') {
         const hw = Math.max(12, sh.width / 2);
@@ -767,7 +775,7 @@ export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): Compi
             strokeColor: '#0F172A',
             lineWidth: 11,
             occludeClosed: false,
-            zRank: 3,
+            zRank: 5,
           });
         } else if (style === 'open') {
           const pts = [
@@ -784,7 +792,7 @@ export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): Compi
             lineWidth: 10,
             occludeClosed: true,
             fillAfterDraw: '#FF2A6D',
-            zRank: 3,
+            zRank: 5,
           });
         } else {
           const depth = style === 'tiny' ? hw * 0.55 : hw * 0.95;
@@ -797,7 +805,7 @@ export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): Compi
             strokeColor: '#0F172A',
             lineWidth: 11,
             occludeClosed: false,
-            zRank: 3,
+            zRank: 5,
           });
         }
       } else if (sh.type === 'blush') {
@@ -1516,8 +1524,8 @@ export function getDemoVectorBlueprint(subject: string): VectorDrawingBlueprint 
         {
           stepNumber: 2,
           shapes: [
-            { type: 'quad', x1: 300, y1: 480, cx: 205, cy: 440, x2: 265, y2: 550, fillColor: '#00BBF9', zOrder: 'behind' },
-            { type: 'quad', x1: 700, y1: 480, cx: 795, cy: 440, x2: 735, y2: 550, fillColor: '#00BBF9', zOrder: 'behind' },
+            { type: 'quad', x1: 300, y1: 480, cx: 205, cy: 440, x2: 265, y2: 550, close: true, fillColor: '#00BBF9', zOrder: 'behind' },
+            { type: 'quad', x1: 700, y1: 480, cx: 795, cy: 440, x2: 735, y2: 550, close: true, fillColor: '#00BBF9', zOrder: 'behind' },
           ],
         },
         {
@@ -1574,6 +1582,7 @@ export function getDemoVectorBlueprint(subject: string): VectorDrawingBlueprint 
             cy: 155,
             x2: 452,
             y2: 248,
+            close: true,
             fillColor: '#FF7B00',
             zOrder: 'behind',
           },
@@ -1585,6 +1594,7 @@ export function getDemoVectorBlueprint(subject: string): VectorDrawingBlueprint 
             cy: 155,
             x2: 642,
             y2: 295,
+            close: true,
             fillColor: '#FF7B00',
             zOrder: 'behind',
           },
@@ -1612,6 +1622,7 @@ export function getDemoVectorBlueprint(subject: string): VectorDrawingBlueprint 
             cy: 200,
             x2: 426,
             y2: 252,
+            close: true,
             fillColor: '#FF2A85',
             zOrder: 'behind',
           },
@@ -1623,6 +1634,7 @@ export function getDemoVectorBlueprint(subject: string): VectorDrawingBlueprint 
             cy: 200,
             x2: 622,
             y2: 274,
+            close: true,
             fillColor: '#FF2A85',
             zOrder: 'behind',
           },
@@ -1862,9 +1874,15 @@ export function sanitizeVectorBlueprint(
   const subjectHint = fallbackSubject || '';
   const wantsKawaiiFace =
     /\b(kawaii|smiling|smile|berwajah|tersenyum|wajah|face|cute\s+face)\b/i.test(subjectHint);
+  // Living creatures MUST ALWAYS keep their eyes & face (even if their color is "orange", "peach", "lemon", etc.!)
+  const isLivingCreature =
+    /\b(cat|kucing|kitten|dog|anjing|puppy|tiger|harimau|macan|lion|singa|bear|beruang|panda|koala|rabbit|bunny|kelinci|fox|rubah|wolf|serigala|deer|rusa|elephant|gajah|giraffe|jerapah|zebra|horse|kuda|unicorn|cow|sapi|pig|babi|sheep|domba|goat|kambing|monkey|monyet|gorilla|frog|katak|kodok|turtle|kura|crocodile|alligator|buaya|snake|ular|lizard|kadal|dinosaur|dinosaurus|dino|t-?rex|dragon|naga|fish|ikan|shark|hiu|whale|paus|dolphin|lumba|octopus|gurita|crab|kepiting|jellyfish|ubur|seahorse|bird|burung|duck|bebek|chicken|ayam|penguin|pinguin|owl|eagle|elang|parrot|beo|swan|angsa|flamingo|butterfly|kupu|bee|lebah|ladybug|kepik|ant|semut|spider|laba|snail|siput|caterpillar|ulat|mermaid|putri\s+duyung|princess|putri|prince|pangeran|boy|girl|anak|astronaut|astronot|robot|alien|monster|ghost|hantu|fairy|peri|witch|penyihir|superhero|santa|snowman|hamster|mouse|tikus|squirrel|tupai|hedgehog|landak|kangaroo|kanguru|hippo|rhino|badak|camel|unta|sloth|otter|seal|walrus|bat|kelelawar|cheetah|leopard|panther|jaguar|animal|hewan)\b/i.test(
+      subjectHint
+    );
   const isNaturalInanimate =
+    !isLivingCreature &&
     !wantsKawaiiFace &&
-    /\b(apple|apel|banana|pisang|watermelon|semangka|strawberry|stroberi|mango|mangga|orange|jeruk|grape|anggur|pineapple|nanas|cherry|ceri|peach|pear|pir|lemon|avocado|alpukat|melon|papaya|pepaya|kiwi|fruit|buah|carrot|wortel|broccoli|tomato|tomat|flower|bunga|rose|mawar|sunflower|tree|pohon|leaf|daun|house|rumah|car|mobil|truck|truk|bus|train|kereta|airplane|pesawat|rocket|roket|boat|kapal|ship|bicycle|sepeda|guitar|gitar|book|buku|pencil|pensil|chair|kursi|mountain|gunung)\b/i.test(
+    /\b(apple|apel|banana|pisang|watermelon|semangka|strawberry|stroberi|mango|mangga|jeruk|orange\s+fruit|grape|anggur|pineapple|nanas|ceri|cherry\s+fruit|peach\s+fruit|pear|pir|lemon\s+fruit|avocado|alpukat|melon|papaya|pepaya|kiwi|fruit|buah|carrot|wortel|broccoli|tomato|tomat|flower|bunga|rose|mawar|sunflower|tree|pohon|leaf|daun|house|rumah|car|mobil|truck|truk|bus|train|kereta|airplane|pesawat|rocket|roket|boat|kapal|ship|bicycle|sepeda|guitar|gitar|book|buku|pencil|pensil|chair|kursi|mountain|gunung)\b/i.test(
       subjectHint
     );
   const isNoGenericSmileAnimal =

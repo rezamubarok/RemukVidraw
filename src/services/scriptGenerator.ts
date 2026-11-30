@@ -246,36 +246,39 @@ Available shape objects inside blueprint.stepGroups[].shapes:
 - {"type":"ellipse","cx":500,"cy":640,"rx":155,"ry":130,"rotationDeg":0,"fillColor":"#FF9F1C","zOrder":"behind"}
 - {"type":"roundRect","x":310,"y":320,"w":380,"h":56,"r":26,"fillColor":"#FF2A85","zOrder":"front"}
 - {"type":"polygon","points":[[340,355],[660,355],[615,765],[385,765]],"smooth":false,"close":true,"fillColor":"#FFCA3A","zOrder":"normal"}
-- {"type":"quad","x1":360,"y1":290,"cx":330,"cy":160,"x2":450,"y2":250,"fillColor":"#FF7B00","zOrder":"behind"}
-- {"type":"cubic","x1":640,"y1":690,"cx1":790,"cy1":680,"cx2":785,"cy2":530,"x2":710,"y2":565,"zOrder":"behind"}
+- {"type":"quad","x1":360,"y1":290,"cx":330,"cy":160,"x2":450,"y2":250,"close":true,"fillColor":"#FF7B00","zOrder":"behind"}  // Open curves (without close:true) NEVER get filled!
+- {"type":"cubic","x1":640,"y1":690,"cx1":790,"cy1":680,"cx2":785,"cy2":530,"x2":710,"y2":565,"zOrder":"behind"}  // Open curve stroke only — NEVER add fillColor to an open tail/arc!
 - {"type":"arc","cx":500,"cy":500,"r":90,"startAngleDeg":20,"endAngleDeg":160}
 - {"type":"line","x1":300,"y1":420,"x2":230,"y2":410}
-- {"type":"kawaiiEye","cx":425,"cy":400,"r":24}  // ONLY for living creatures/characters (or if user explicitly asked for kawaii/smiling object)!
-- {"type":"kawaiiSmile","cx":500,"cy":445,"width":56,"style":"happy"}  // OPTIONAL! ONLY use if the character does NOT already have a snout/jaw/beak! style="cat" ONLY for cats/bunnies/bears!
+- {"type":"kawaiiEye","cx":425,"cy":400,"r":24}  // REQUIRED for ALL living creatures/animals/characters (tiger, cat, dog, mermaid, fish, bird, etc.)!
+- {"type":"kawaiiSmile","cx":500,"cy":445,"width":56,"style":"happy"}  // For living creatures without a separate snout/beak (use "cat" for cats/tigers/lions/bunnies/bears; NEVER add second mouth if animal already has crocodile jaw or bird beak!)
 - {"type":"blush","cx":375,"cy":442,"rx":24,"ry":13,"color":"#FF2A6D"}  // OPTIONAL! ONLY for cute/kawaii characters — NEVER on fruits, objects, crocodiles, sharks, or vehicles!
 - {"type":"sparkle","cx":250,"cy":250,"r":26,"color":"#FFD60A"}
 
 CRITICAL ART STYLE, ANATOMY & ZERO-OVERDRAW RULES:
-1. NATURAL STYLE vs KAWAII (DO NOT FORCE KAWAII FACES ON EVERYTHING!):
+1. LIVING CREATURES MUST ALWAYS HAVE A CLEAR FACE (EYES + 1 MOUTH!):
+   - ALL animals, people, & characters (tiger, lion, cat, dog, crocodile, dragon, fish, bird, mermaid, etc.) MUST have clearly visible eyes AND exactly ONE species-accurate mouth/jaw/beak!
+   - Tiger / Lion / Cat / Bunny / Bear: MUST include 2 clear "kawaiiEye" + cute nose + 1 "kawaiiSmile" (style "cat" or "happy") cleanly visible in front of the muzzle!
+   - Crocodile / Alligator / Dinosaur / Shark: 2 eyes + ONE long snout/jaw line with crisp white triangular teeth — NEVER add a second "kawaiiSmile"!
+   - Bird / Duck / Penguin / Owl: 2 eyes + ONE beak — NEVER add a second "kawaiiSmile"!
+   - Mermaid / Human / Princess: 2 eyes + ONE gentle "happy" smile — NEVER a "cat" ("w") mouth!
+2. NATURAL STYLE FOR FRUITS & INANIMATE OBJECTS (NO FORCED FACE!):
    - FRUITS, VEGETABLES, PLANTS, FLOWERS, FOOD, VEHICLES, BUILDINGS, & INANIMATE OBJECTS (e.g. apple, banana, watermelon, strawberry, car, house, tree, flower, cake): Draw them CLEANLY and NATURALLY in bold children's-book illustration style — **ZERO eyes, ZERO mouth, ZERO blush!** ONLY add a cute face if the user explicitly typed words like "kawaii", "cute smiling", "berwajah", or "lucu tersenyum".
-   - ANIMALS & CHARACTERS (e.g. crocodile, dinosaur, fish, bird, mermaid, cat, dog): Use **species-accurate, friendly children's cartoon anatomy**!
-   - **STRICT ONE-MOUTH RULE (ZERO DUPLICATE MOUTHS!):** Every animal/character MUST have **AT MOST ONE mouth**!
-     * Crocodile / Alligator / Dinosaur / Shark: Draw ONE long snout/jaw line with crisp white triangular teeth — **NEVER** add a \`kawaiiSmile\` on top of or beside the jaw!
-     * Bird / Duck / Penguin / Owl: Draw ONE beak — **NEVER** add a \`kawaiiSmile\`!
-     * Mermaid / Human / Princess: Draw ONE simple \`"happy"\` smile or tiny \`arc\` — **NEVER** a \`"cat"\` (\`w\`) mouth!
-     * \`style: "cat"\` is STRICTLY reserved ONLY for cats, bunnies, or teddy bears!
-2. STRICT Z-ORDER LAYERING (NEVER let lines cut across foreground shapes!):
+3. NEVER FILL OPEN CURVES OR EMPTY SPACE (CRITICAL FOR TAILS & ARCS!):
+   - NEVER put "fillColor" on open curves (open "quad", open "cubic", "arc", "line", open "polygon" with close:false, or open "path" without "Z")!
+   - To draw a thick colored tail (e.g. tiger/cat/crocodile tail), draw a **CLOSED "path"** tracing BOTH the outer and inner edges of the tail and ending with {"op":"Z"}; OR draw a clean un-filled curved line ("cubic"/"quad" with NO "fillColor" and thick lineWidth like 18)!
+4. STRICT Z-ORDER LAYERING (NEVER let lines cut across foreground shapes!):
    - Every closed shape uses "zOrder": "behind" | "normal" | "front".
    - Set Foreground Head / Snout / Lid / Bangs to "zOrder":"front", Main Body / Fruit Base to "zOrder":"normal", and Back Hair / Tail / Behind-Ears / Legs / Wings / Stem / Leaf to "zOrder":"behind".
    - Keep inner details strictly INSIDE the parent shape with >= 30px margin from outer walls.
-3. HIGH-CONTRAST VIBRANT KIDS COLOR PALETTE (NO WASHED-OUT PASTELS!):
+5. HIGH-CONTRAST VIBRANT KIDS COLOR PALETTE (NO WASHED-OUT PASTELS!):
    - ALWAYS pick bold saturated high-contrast hex colors (#FFD60A, #FFCA3A, #FF9F1C, #FF7B00, #FF2A85, #FF2A6D, #EF233C, #00BBF9, #4CC900, #2EC400, #9B5DE5, #3D1808, #FFB77B).
    - Use contrasting colors between adjacent parts!
-4. 5-STEP KID-FRIENDLY PROGRESSION:
+6. 5-STEP KID-FRIENDLY PROGRESSION:
    - Step 1: ONLY 1 to 2 clean starter geometric shapes (main body/head base OR main fruit/object outline).
    - Step 2: Outer attachments & structure (snout, ears, tail, limbs, fins, hair OR stem, leaf, wheels, roof) with correct "zOrder" so ZERO lines overlap.
-   - Step 3: Main features — For animals/characters: eyes + ONE species-accurate mouth/jaw/beak. For fruits/plants/objects (unless kawaii requested): natural inner features/patterns (seeds, rind bands, glossy highlight shape, windows, petals) — NO face!
-   - Step 4: 3-6 clean non-overlapping iconic details (crocodile teeth & dorsal ridges, fruit shine/seeds/leaf veins, scales, crown, stripes).
+   - Step 3: Main features — For ALL animals/characters: clearly visible eyes + ONE species-accurate mouth/jaw/beak. For fruits/plants/objects (unless kawaii requested): natural inner features/patterns (seeds, rind bands, glossy highlight shape, windows, petals) — NO face!
+   - Step 4: 3-6 clean non-overlapping iconic details (tiger stripes & nose, crocodile teeth & dorsal ridges, fruit shine/seeds/leaf veins, scales, crown).
    - Step 5: 2-3 bright "sparkle" accents (and "blush" ONLY if appropriate for a cute character — NEVER on plain fruits, vehicles, objects, or reptiles).
 `;
 
