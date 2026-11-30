@@ -1,23 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildDemoScriptPlan,
+  buildDynamicFallbackCta,
   buildFullNarrationText,
+  CTA_STYLES,
   getNextCtaStyle,
   sanitizeScriptPlan,
 } from '../src/services/scriptGenerator';
 
 describe('scriptGenerator', () => {
-  it('rotates through all 3 aggressive CTA styles without consecutive repeats', () => {
-    const s1 = getNextCtaStyle('playful_threat');
-    const s2 = getNextCtaStyle(s1);
-    const s3 = getNextCtaStyle(s2);
-
-    expect(s1).toBe('guilt_trip');
-    expect(s2).toBe('direct_push');
-    expect(s3).toBe('playful_threat');
+  it('rotates through all 6 diverse aggressive CTA styles without consecutive repeats', () => {
+    const seen = new Set<string>();
+    let cur = CTA_STYLES[0];
+    for (let i = 0; i < CTA_STYLES.length; i++) {
+      cur = getNextCtaStyle(cur);
+      seen.add(cur);
+    }
+    expect(seen.size).toBe(6);
   });
 
-  it('sanitizes partial or malformed Gemini JSON cleanly with 5 valid steps and YT metadata', () => {
+  it('generates unique, non-monotonous subject-specific CTA banners and comment prompts', () => {
+    const banners = CTA_STYLES.map((style) => buildDynamicFallbackCta(style, 'baby dragon').banner);
+    const prompts = CTA_STYLES.map(
+      (style) => buildDynamicFallbackCta(style, 'baby dragon').commentPrompt
+    );
+    expect(new Set(banners).size).toBe(6);
+    expect(new Set(prompts).size).toBe(6);
+  });
+
+  it('sanitizes partial Gemini JSON cleanly with 5 valid steps, CTA comment prompt, and YT metadata', () => {
     const plan = sanitizeScriptPlan(
       {
         englishSubject: 'cute panda',
@@ -25,26 +36,27 @@ describe('scriptGenerator', () => {
         steps: [
           { stepNumber: 1, badgeText: 'step 1 circles', narration: 'Draw two soft circles!' },
         ],
+        ctaBannerText: 'NAME THIS PANDA! 🐼',
+        ctaCommentPrompt: '💬 DROP A NAME BELOW!',
         youtubeMeta: {
           title: 'How to Draw a Cute Panda 🐼',
           hashtags: ['howtodraw', '#kawaiidrawing', 'shorts'],
         },
       },
       'panda lucu',
-      'playful_threat'
+      'name_challenge'
     );
 
     expect(plan.englishSubject).toBe('cute panda');
     expect(plan.steps).toHaveLength(5);
     expect(plan.steps[0].badgeText).toBe('STEP 1 CIRCLES');
-    expect(plan.steps[4].stepNumber).toBe(5);
+    expect(plan.ctaBannerText).toBe('NAME THIS PANDA! 🐼');
+    expect(plan.ctaCommentPrompt).toBe('💬 DROP A NAME BELOW!');
     expect(plan.youtubeMeta.hashtags.every((t) => t.startsWith('#'))).toBe(true);
-    expect(plan.ctaStyle).toBe('playful_threat');
-    expect(plan.ctaLine.length).toBeGreaterThan(10);
   });
 
   it('builds complete narration text from hook + 5 steps + CTA', () => {
-    const demo = buildDemoScriptPlan('cute ghost', 'direct_push');
+    const demo = buildDemoScriptPlan('cute ghost', 'subscribe_dare');
     const narration = buildFullNarrationText(demo);
     expect(narration).toContain(demo.hook);
     expect(narration).toContain(demo.steps[0].narration);

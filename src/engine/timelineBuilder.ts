@@ -105,7 +105,7 @@ export function buildVideoTimeline(
       text: script.ctaLine,
       frameIndex: 4,
       prevFrameIndex: 4,
-      badgeText: script.ctaBannerText,
+      badgeText: 'YOUR TURN! ✏️',
       sfxType: 'cta_punch',
       minWeight: 10,
     },

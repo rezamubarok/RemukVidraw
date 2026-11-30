@@ -1,4 +1,10 @@
-export type CtaStyle = 'playful_threat' | 'guilt_trip' | 'direct_push';
+export type CtaStyle =
+  | 'subject_curse'
+  | 'name_challenge'
+  | 'subscribe_dare'
+  | 'next_vote'
+  | 'save_or_forget'
+  | 'artist_flex';
 
 export type FrameThemeId = 'cozy_desk' | 'kawaii_stickers' | 'pastel_clouds' | 'mint_studio';
 
@@ -167,6 +173,7 @@ export interface ShortsScriptPlan {
   ctaStyle: CtaStyle;
   ctaLine: string;
   ctaBannerText: string;
+  ctaCommentPrompt: string;
   youtubeMeta: YouTubeMetadata;
 }
 

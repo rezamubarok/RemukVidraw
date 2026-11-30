@@ -386,8 +386,8 @@ export function renderShortsFrame(
     ctx.save();
     ctx.translate(W / 2 - 30, 1630 + commentBounce);
     ctx.font = '700 34px "Fredoka", "Plus Jakarta Sans", sans-serif';
-    const subLabel = '💬 COMMENT WHAT I DRAW NEXT!';
-    const sw = ctx.measureText(subLabel).width + 64;
+    const subLabel = script.ctaCommentPrompt || '💬 DROP YOUR NEXT IDEA!';
+    const sw = Math.min(820, ctx.measureText(subLabel).width + 64);
     drawRoundedRect(ctx, -sw / 2, -32, sw, 64, 32);
     ctx.fillStyle = '#111827';
     ctx.fill();

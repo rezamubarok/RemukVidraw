@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Play, Pause, RotateCcw, Eye, Volume2 } from 'lucide-react';
+import { Play, Pause, RotateCcw } from 'lucide-react';
 import { APP_CONFIG } from '../config/appConfig';
 import { loadSingleImage, renderShortsFrame } from '../engine/canvasRenderer';
 import type { CompiledVectorDrawing } from '../engine/vectorDrawingEngine';
@@ -35,10 +35,8 @@ export const ShortsPreviewPlayer: React.FC<ShortsPreviewPlayerProps> = ({
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [showSafeZone, setShowSafeZone] = useState(false);
   const [frameReady, setFrameReady] = useState(false);
 
-  // Load 9:16 AI Video Frame / Bingkai image whenever it updates
   useEffect(() => {
     let cancelled = false;
     if (!videoFrame?.dataUrl) {
@@ -64,17 +62,15 @@ export const ShortsPreviewPlayer: React.FC<ShortsPreviewPlayerProps> = ({
     };
   }, [videoFrame]);
 
-  // Draw static frame when paused or seeking
   useEffect(() => {
     if (!frameReady || isPlaying) return;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!ctx) return;
     renderShortsFrame(ctx, currentTime, script, timeline, compiledDrawing, {
-      showSafeZoneOverlay: showSafeZone,
       frameBgImage: frameImgRef.current,
     });
-  }, [frameReady, isPlaying, currentTime, script, timeline, compiledDrawing, showSafeZone]);
+  }, [frameReady, isPlaying, currentTime, script, timeline, compiledDrawing]);
 
   const stopPlayback = () => {
     if (rafRef.current !== null) {
@@ -144,10 +140,7 @@ export const ShortsPreviewPlayer: React.FC<ShortsPreviewPlayerProps> = ({
           script,
           timeline,
           compiledDrawing,
-          {
-            showSafeZoneOverlay: showSafeZone,
-            frameBgImage: frameImgRef.current,
-          }
+          { frameBgImage: frameImgRef.current }
         );
       }
 
@@ -181,33 +174,8 @@ export const ShortsPreviewPlayer: React.FC<ShortsPreviewPlayerProps> = ({
   };
 
   return (
-    <div className="bg-slate-900/80 border border-slate-800 rounded-3xl p-4 sm:p-5 flex flex-col items-center gap-4">
-      <div className="w-full flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
-            Preview 9:16
-          </span>
-          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-            {timeline.totalDurationSec.toFixed(1)}s • Ideal YT Shorts
-          </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setShowSafeZone((s) => !s)}
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
-            showSafeZone
-              ? 'bg-red-500/15 border-red-500/40 text-red-300'
-              : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <Eye className="w-3.5 h-3.5" />
-          Safe Zone YT
-        </button>
-      </div>
-
-      {/* Crisp 9:16 Phone Mockup Canvas */}
-      <div className="relative w-full max-w-[310px] aspect-[9/16] rounded-[28px] overflow-hidden border-[5px] border-slate-800 shadow-2xl bg-amber-50">
+    <div className="bg-slate-900/80 border border-slate-800 rounded-3xl p-4 flex flex-col items-center gap-3.5">
+      <div className="relative w-full max-w-[300px] aspect-[9/16] rounded-[26px] overflow-hidden border-4 border-slate-800 shadow-2xl bg-amber-50">
         <canvas
           ref={canvasRef}
           width={APP_CONFIG.video.width}
@@ -220,55 +188,41 @@ export const ShortsPreviewPlayer: React.FC<ShortsPreviewPlayerProps> = ({
           <button
             type="button"
             onClick={handleTogglePlay}
-            aria-label="Putar Preview"
-            className="absolute inset-0 m-auto w-16 h-16 rounded-full bg-slate-950/70 hover:bg-slate-950/85 border-2 border-amber-400 flex items-center justify-center text-amber-400 shadow-xl transition cursor-pointer"
+            aria-label="Play"
+            className="absolute inset-0 m-auto w-14 h-14 rounded-full bg-slate-950/70 hover:bg-slate-950/85 border-2 border-amber-400 flex items-center justify-center text-amber-400 shadow-xl transition cursor-pointer"
           >
-            <Play className="w-7 h-7 fill-amber-400 ml-0.5" />
+            <Play className="w-6 h-6 fill-amber-400 ml-0.5" />
           </button>
         )}
       </div>
 
-      {/* Controls */}
-      <div className="w-full space-y-2.5">
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={handleTogglePlay}
-            className="p-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 transition cursor-pointer"
-            title={isPlaying ? 'Pause' : 'Play'}
-          >
-            {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-slate-950" />}
-          </button>
-          <button
-            type="button"
-            onClick={handleRestart}
-            className="p-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 transition cursor-pointer"
-            title="Putar dari Awal"
-          >
-            <RotateCcw className="w-4 h-4" />
-          </button>
-          <input
-            type="range"
-            min={0}
-            max={timeline.totalDurationSec}
-            step={0.05}
-            value={currentTime}
-            onChange={handleSeek}
-            className="flex-1 accent-amber-400 cursor-pointer"
-          />
-          <span className="text-xs font-mono text-slate-400 w-16 text-right">
-            {currentTime.toFixed(1)}s
-          </span>
-        </div>
-
-        <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
-          <span className="inline-flex items-center gap-1">
-            <Volume2 className="w-3.5 h-3.5 text-amber-400" />
-            Squeaky {audioMix.effectivePlaybackRate.toFixed(2)}x{' '}
-            {audioMix.sfxEnabled ? '+ SFX (Tanpa BGM)' : '(Tanpa SFX)'}
-          </span>
-          <span>1080×1920 • 30fps</span>
-        </div>
+      <div className="w-full flex items-center gap-2">
+        <button
+          type="button"
+          onClick={handleTogglePlay}
+          className="p-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 transition cursor-pointer"
+        >
+          {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-slate-950" />}
+        </button>
+        <button
+          type="button"
+          onClick={handleRestart}
+          className="p-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 transition cursor-pointer"
+        >
+          <RotateCcw className="w-4 h-4" />
+        </button>
+        <input
+          type="range"
+          min={0}
+          max={timeline.totalDurationSec}
+          step={0.05}
+          value={currentTime}
+          onChange={handleSeek}
+          className="flex-1 accent-amber-400 cursor-pointer"
+        />
+        <span className="text-xs font-mono text-slate-400 w-12 text-right">
+          {currentTime.toFixed(1)}s
+        </span>
       </div>
     </div>
   );

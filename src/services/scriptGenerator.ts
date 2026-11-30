@@ -7,36 +7,17 @@ import type {
   CtaStyle,
   DrawingStepPlan,
   ShortsScriptPlan,
-  VectorDrawingBlueprint,
 } from '../types/project';
 import { callGeminiGenerateContent } from './geminiClient';
 
 export const CTA_STYLES: readonly CtaStyle[] = [
-  'playful_threat',
-  'guilt_trip',
-  'direct_push',
+  'subject_curse',
+  'name_challenge',
+  'subscribe_dare',
+  'next_vote',
+  'save_or_forget',
+  'artist_flex',
 ] as const;
-
-export const CTA_STYLE_LABELS: Record<CtaStyle, string> = {
-  playful_threat: 'Playful Threat (Ancaman Lucu)',
-  guilt_trip: 'Guilt-Trip / Challenge',
-  direct_push: 'Direct Push + Comment Bait',
-};
-
-export const CTA_FALLBACK_LINES: Record<CtaStyle, { line: string; banner: string }> = {
-  playful_threat: {
-    line: "Hit SUBSCRIBE right now or your next drawing turns into a potato! Comment what I draw next!",
-    banner: 'SUBSCRIBE OR ELSE! 👇',
-  },
-  guilt_trip: {
-    line: "Don't steal this cute hack without subscribing! Smash SUBSCRIBE and drop your next idea below!",
-    banner: 'SMASH SUBSCRIBE! 🔥',
-  },
-  direct_push: {
-    line: "HOLD ON! Smash LIKE, hit SUBSCRIBE right now, and comment what I should draw next!",
-    banner: 'SUBSCRIBE NOW! 👉',
-  },
-};
 
 const CTA_HISTORY_KEY = 'remukvidraw_last_cta_style';
 
@@ -62,6 +43,53 @@ export function getNextCtaStyle(previous?: CtaStyle | null): CtaStyle {
   return next;
 }
 
+export function buildDynamicFallbackCta(
+  style: CtaStyle,
+  subject: string
+): { line: string; banner: string; commentPrompt: string } {
+  const shortObj = subject.replace(/^cute\s+/i, '').trim() || 'drawing';
+  const upperObj = shortObj.toUpperCase().slice(0, 14);
+
+  switch (style) {
+    case 'subject_curse':
+      return {
+        line: `Tap SUBSCRIBE right now or this ${shortObj} steals your snacks tonight! Drop what I draw next!`,
+        banner: `SUB FOR ${upperObj}! 🔥`,
+        commentPrompt: `💬 WHAT SHOULD I DRAW NEXT?`,
+      };
+    case 'name_challenge':
+      return {
+        line: `Quick! Smash SUBSCRIBE and name this little ${shortObj} in the comments right now!`,
+        banner: `NAME THIS ${upperObj}! 👇`,
+        commentPrompt: `💬 DROP A NAME BELOW!`,
+      };
+    case 'subscribe_dare':
+      return {
+        line: `I dare you to hit LIKE and SUBSCRIBE before this video loops! Comment your dream drawing!`,
+        banner: `BEAT THE LOOP! ⚡`,
+        commentPrompt: `💬 DARE ACCEPTED? COMMENT!`,
+      };
+    case 'next_vote':
+      return {
+        line: `Hold up! Hit SUBSCRIBE right now and comment one word—top comment gets drawn tomorrow!`,
+        banner: `TOP COMMENT WINS! 🏆`,
+        commentPrompt: `💬 VOTE NEXT DRAWING!`,
+      };
+    case 'save_or_forget':
+      return {
+        line: `Don't scroll away empty-handed! Hit SUBSCRIBE to save this trick and rate it one to ten!`,
+        banner: `RATE IT 1–10! ⭐`,
+        commentPrompt: `💬 DROP YOUR SCORE BELOW!`,
+      };
+    case 'artist_flex':
+      return {
+        line: `Easy, right? Smash SUBSCRIBE right now if you could draw this ${shortObj} and tell me what's next!`,
+        banner: `SMASH SUBSCRIBE! 💥`,
+        commentPrompt: `💬 COULD YOU DRAW THIS?`,
+      };
+  }
+}
+
 export function buildFullNarrationText(plan: ShortsScriptPlan): string {
   const stepLines = plan.steps.map((s) => s.narration.trim()).filter(Boolean);
   return [plan.hook.trim(), ...stepLines, plan.ctaLine.trim()].filter(Boolean).join(' ');
@@ -80,13 +108,13 @@ export function sanitizeScriptPlan(
   const fallbackSteps: DrawingStepPlan[] = [
     {
       stepNumber: 1,
-      badgeText: 'STEP 1: CIRCLES',
+      badgeText: 'STEP 1: BASIC SHAPE',
       narration: 'Start with simple round shapes first!',
       visualFocus: 'basic starter geometric shapes',
     },
     {
       stepNumber: 2,
-      badgeText: 'STEP 2: SHAPE IT',
+      badgeText: 'STEP 2: OUTER PARTS',
       narration: 'Now add the cute outer parts!',
       visualFocus: 'outer ears, limbs, or silhouette parts',
     },
@@ -106,7 +134,7 @@ export function sanitizeScriptPlan(
       stepNumber: 5,
       badgeText: 'FINAL COLOR! ✨',
       narration: 'Color inside the lines and blush! Boom!',
-      visualFocus: 'pastel colors, rosy cheeks, and sparkles',
+      visualFocus: 'bold bright colors, rosy cheeks, and sparkles',
     },
   ];
 
@@ -131,7 +159,7 @@ export function sanitizeScriptPlan(
     };
   });
 
-  const ctaFallback = CTA_FALLBACK_LINES[forcedCtaStyle];
+  const ctaFallback = buildDynamicFallbackCta(forcedCtaStyle, subject);
   const ctaLine =
     typeof raw.ctaLine === 'string' && raw.ctaLine.trim()
       ? raw.ctaLine.trim()
@@ -140,6 +168,10 @@ export function sanitizeScriptPlan(
     typeof raw.ctaBannerText === 'string' && raw.ctaBannerText.trim()
       ? raw.ctaBannerText.trim().toUpperCase().slice(0, 26)
       : ctaFallback.banner;
+  const ctaCommentPrompt =
+    typeof raw.ctaCommentPrompt === 'string' && raw.ctaCommentPrompt.trim()
+      ? raw.ctaCommentPrompt.trim().toUpperCase().slice(0, 32)
+      : ctaFallback.commentPrompt;
 
   const hook =
     typeof raw.hook === 'string' && raw.hook.trim()
@@ -183,6 +215,7 @@ export function sanitizeScriptPlan(
     ctaStyle: forcedCtaStyle,
     ctaLine,
     ctaBannerText,
+    ctaCommentPrompt,
     youtubeMeta: {
       title,
       description,
@@ -191,14 +224,20 @@ export function sanitizeScriptPlan(
   };
 }
 
-function buildCtaStyleInstruction(style: CtaStyle): string {
+function buildCtaStyleInstruction(style: CtaStyle, subjectInput: string): string {
   switch (style) {
-    case 'playful_threat':
-      return 'Playful Threat / funny roast style: e.g. "Hit SUBSCRIBE right now or your next drawing turns into a potato! Comment what I draw next!"';
-    case 'guilt_trip':
-      return 'Cheeky Guilt-Trip / Challenge style: e.g. "Don\'t steal this cute hack without subscribing! Smash SUBSCRIBE and comment what I draw next!"';
-    case 'direct_push':
-      return 'High-energy Direct Push + Comment Bait: e.g. "STOP! Smash LIKE, hit SUBSCRIBE right now, and comment what I should draw next!"';
+    case 'subject_curse':
+      return `Playful, hilarious subject-specific threat tied directly to "${subjectInput}" (NEVER use cliché "potato" — invent a funny unique consequence about "${subjectInput}" and push them to hit SUBSCRIBE right now!).`;
+    case 'name_challenge':
+      return `High-energy naming challenge: demand viewers hit SUBSCRIBE right now and invent a hilarious name for this "${subjectInput}" in the comments!`;
+    case 'subscribe_dare':
+      return `Fast countdown dare: challenge viewers to smash LIKE & SUBSCRIBE before the video loops back to the start, plus drop their next drawing challenge!`;
+    case 'next_vote':
+      return `Aggressive viewer-takeover vote: tell viewers to hit SUBSCRIBE immediately and comment one object—promise top comment gets drawn next!`;
+    case 'save_or_forget':
+      return `Urgent rating & save push: demand they hit SUBSCRIBE so they don't lose this easy "${subjectInput}" trick and rate it 1 to 10 in comments!`;
+    case 'artist_flex':
+      return `Confident playful flex: ask if they can beat this 10-second "${subjectInput}", push them to smash SUBSCRIBE right now and drop a harder challenge below!`;
   }
 }
 
@@ -213,36 +252,25 @@ Available shape objects inside blueprint.stepGroups[].shapes:
 - {"type":"cubic","x1":640,"y1":690,"cx1":790,"cy1":680,"cx2":785,"cy2":530,"x2":710,"y2":565,"zOrder":"behind"}
 - {"type":"arc","cx":500,"cy":500,"r":90,"startAngleDeg":20,"endAngleDeg":160}
 - {"type":"line","x1":300,"y1":420,"x2":230,"y2":410}
-- {"type":"kawaiiEye","cx":425,"cy":400,"r":28}   // ALWAYS use kawaiiEye for cute eyes!
-- {"type":"kawaiiSmile","cx":500,"cy":445,"width":64,"style":"cat"}  // style: "cat" | "happy" | "open" | "tiny"
-- {"type":"blush","cx":375,"cy":442,"rx":28,"ry":15,"color":"#FF2A6D"}  // put in Step 5!
-- {"type":"sparkle","cx":250,"cy":250,"r":28,"color":"#FFD60A"}         // put in Step 5!
+- {"type":"kawaiiEye","cx":425,"cy":400,"r":28}
+- {"type":"kawaiiSmile","cx":500,"cy":445,"width":64,"style":"cat"}
+- {"type":"blush","cx":375,"cy":442,"rx":28,"ry":15,"color":"#FF2A6D"}
+- {"type":"sparkle","cx":250,"cy":250,"r":28,"color":"#FFD60A"}
 
 CRITICAL ART QUALITY & ZERO-OVERDRAW RULES:
 1. STRICT Z-ORDER LAYERING (NEVER let lines cut across foreground shapes!):
    - Every closed shape uses "zOrder": "behind" | "normal" | "front".
-   - The renderer automatically masks behind-lines with opaque white under foreground shapes!
-   - Therefore: ALWAYS set Head / Lid / Foreground Paws to "zOrder":"front", Main Cup/Torso to "zOrder":"normal", and Body-behind-head / Ears / Wings / Straw / Tail to "zOrder":"behind"!
-   - Keep inner details (eyes, smile, pearls, spots, toppings) strictly INSIDE the parent shape with >= 35px margin from outer walls so nothing collides with outlines!
-   - Do NOT draw duplicate or redundant overlapping strokes! Every single line must have a clear visual purpose.
+   - Set Head / Lid / Foreground Paws to "zOrder":"front", Main Cup/Torso to "zOrder":"normal", and Body-behind-head / Ears / Wings / Straw / Tail to "zOrder":"behind".
+   - Keep inner details strictly INSIDE the parent shape with >= 35px margin from outer walls.
 2. HIGH-CONTRAST VIBRANT KIDS COLOR PALETTE (NO WASHED-OUT PASTELS!):
-   - Kids LOVE bold, bright, punchy, high-contrast cartoon colors that pop on white paper!
-   - NEVER use pale pastel/cream washes like #FED7AA, #FDE68A, #E0F2FE, #FCE7F3.
-   - ALWAYS pick bold saturated high-contrast hex colors such as:
-     * Sunny Yellow: #FFD60A / #FFCA3A
-     * Juicy Orange: #FF9F1C / #FF7B00
-     * Hot Pink / Berry Red: #FF2A85 / #FF2A6D / #EF233C
-     * Electric Sky Blue: #00BBF9 / #0096C7
-     * Bright Lime / Grass Green: #4CC900 / #2B9348
-     * Pop Purple: #9B5DE5 / #7B2CBF
-     * Rich Chocolate / Dark Accent: #3D1808
-   - Use contrasting colors between adjacent parts (e.g. bright yellow cup + hot pink lid + electric blue straw + dark chocolate pearls!).
+   - ALWAYS pick bold saturated high-contrast hex colors (#FFD60A, #FFCA3A, #FF9F1C, #FF7B00, #FF2A85, #FF2A6D, #EF233C, #00BBF9, #4CC900, #9B5DE5, #3D1808).
+   - Use contrasting colors between adjacent parts!
 3. 5-STEP KID-FRIENDLY PROGRESSION:
-   - Step 1: ONLY 1 to 2 clean starter geometric shapes (head circle + body oval, OR cup trapezoid, OR pizza slice).
-   - Step 2: Outer attachments (ears, wings, lid, straw, paws, tail) with correct "zOrder" ("behind" or "front") so ZERO lines overlap!
-   - Step 3: Symmetrical "kawaiiEye" pair + centered "kawaiiSmile" cleanly inside the face!
-   - Step 4: 3-6 clean non-overlapping details (inner ears, whiskers, pearls, spots, belly patch, stripes).
-   - Step 5: 2 bright rosy "blush" ovals (#FF2A6D) + 2-3 bright "sparkle" accents!
+   - Step 1: ONLY 1 to 2 clean starter geometric shapes.
+   - Step 2: Outer attachments with correct "zOrder" so ZERO lines overlap.
+   - Step 3: Symmetrical "kawaiiEye" pair + centered "kawaiiSmile".
+   - Step 4: 3-6 clean non-overlapping details.
+   - Step 5: 2 bright rosy "blush" ovals + 2-3 bright "sparkle" accents.
 `;
 
 export async function generateShortsScript(
@@ -260,24 +288,28 @@ B) A complete, adorable, mathematically aligned 5-STEP PROGRAMMATIC VECTOR DRAWI
 
 ${BLUEPRINT_DSL_SPEC}
 
-CTA Style required for "ctaLine" (9-13 words): ${buildCtaStyleInstruction(ctaStyle)}
+FRESH, NON-MONOTONOUS AGGRESSIVE US CTA REQUIREMENT:
+- Style for this video: ${buildCtaStyleInstruction(ctaStyle, userObjectInput)}
+- "ctaLine": 9-13 punchy spoken words tailored specifically to "${userObjectInput}".
+- "ctaBannerText": 2-4 bold uppercase words + 1 emoji for the red Subscribe button overlay (MUST be fresh & unique — NEVER repeat generic "SUBSCRIBE OR ELSE!").
+- "ctaCommentPrompt": 3-5 bold uppercase words with 1 emoji for the interactive comment-bait pill below the button (tailored to "${userObjectInput}", e.g. "💬 NAME THIS DRAGON!", "💬 RATE IT 1-10!", "💬 PICK NEXT FLAVOR!").
 
 Return ONLY valid JSON (no markdown fences) with this exact structure:
 {
-  "englishSubject": "cute baby dragon",
-  "hook": "Wanna draw a cute dragon in ten seconds?",
+  "englishSubject": "...",
+  "hook": "...",
   "steps": [
-    {"stepNumber":1,"badgeText":"STEP 1: CIRCLES","narration":"Start with two big soft circles!","visualFocus":"head and body circles"},
-    {"stepNumber":2,"badgeText":"STEP 2: WINGS & TAIL","narration":"Add tiny wings, horns, and a tail!","visualFocus":"wings, horns, paws, tail"},
-    {"stepNumber":3,"badgeText":"STEP 3: KAWAII FACE","narration":"Pop in big sparkly eyes and a smile!","visualFocus":"kawaii eyes and smile"},
-    {"stepNumber":4,"badgeText":"STEP 4: DETAILS","narration":"Draw belly stripes and cute spikes!","visualFocus":"belly patch and spikes"},
-    {"stepNumber":5,"badgeText":"FINAL COLOR! ✨","narration":"Color it bright green and pink! Boom!","visualFocus":"pastel colors and blush"}
+    {"stepNumber":1,"badgeText":"STEP 1: ...","narration":"...","visualFocus":"..."},
+    {"stepNumber":2,"badgeText":"STEP 2: ...","narration":"...","visualFocus":"..."},
+    {"stepNumber":3,"badgeText":"STEP 3: ...","narration":"...","visualFocus":"..."},
+    {"stepNumber":4,"badgeText":"STEP 4: ...","narration":"...","visualFocus":"..."},
+    {"stepNumber":5,"badgeText":"FINAL COLOR! ✨","narration":"...","visualFocus":"..."}
   ],
   "blueprint": {
     "canvasSize": 1000,
-    "layoutNotes": "Explain exact centers and attachment points first...",
-    "primaryColor": "#86EFAC",
-    "accentColor": "#FDE047",
+    "layoutNotes": "...",
+    "primaryColor": "#...",
+    "accentColor": "#...",
     "stepGroups": [
       {"stepNumber":1,"shapes":[...]},
       {"stepNumber":2,"shapes":[...]},
@@ -287,10 +319,11 @@ Return ONLY valid JSON (no markdown fences) with this exact structure:
     ]
   },
   "ctaLine": "...",
-  "ctaBannerText": "SUBSCRIBE OR ELSE! 👇",
+  "ctaBannerText": "...",
+  "ctaCommentPrompt": "...",
   "youtubeMeta": {
-    "title": "Easy Cute ... Drawing in 10 Seconds! ✏️✨",
-    "description": "Learn how to draw a super cute ... step-by-step in 10 seconds! Comment what I should draw next!",
+    "title": "...",
+    "description": "...",
     "hashtags": ["#howtodraw","#kawaiidrawing","#easydrawing","#drawingtutorial","#shorts"]
   }
 }`;
@@ -298,7 +331,7 @@ Return ONLY valid JSON (no markdown fences) with this exact structure:
   const body = {
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
     generationConfig: {
-      temperature: 0.72,
+      temperature: 0.82,
       responseMimeType: 'application/json',
     },
   };
@@ -325,71 +358,13 @@ Return ONLY valid JSON (no markdown fences) with this exact structure:
 }
 
 /**
- * Regenerates ONLY the programmatic 5-step vector drawing blueprint (fast ~3s Gemini Text call)
- * while keeping the user's current narration, CTA, and 9:16 video frame intact!
- */
-export async function regenerateVectorBlueprint(
-  currentScript: ShortsScriptPlan,
-  options?: { fetchImpl?: typeof fetch; apiKey?: string }
-): Promise<VectorDrawingBlueprint> {
-  const prompt = `Create a fresh, super adorable, slightly different cute kawaii 5-step programmatic vector drawing blueprint for "${currentScript.englishSubject}" that matches these 5 tutorial steps:
-1. ${currentScript.steps[0].narration}
-2. ${currentScript.steps[1].narration}
-3. ${currentScript.steps[2].narration}
-4. ${currentScript.steps[3].narration}
-5. ${currentScript.steps[4].narration}
-
-${BLUEPRINT_DSL_SPEC}
-
-Return ONLY valid JSON for the blueprint object:
-{"canvasSize":1000,"layoutNotes":"...","primaryColor":"#...","accentColor":"#...","stepGroups":[{"stepNumber":1,"shapes":[...]},...]}`;
-
-  const { data } = await callGeminiGenerateContent(
-    APP_CONFIG.models.text,
-    {
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.88,
-        responseMimeType: 'application/json',
-      },
-    },
-    options
-  );
-
-  const textPart = data.candidates?.[0]?.content?.parts?.find((p) => p.text)?.text;
-  if (!textPart) {
-    throw new Error('Gemini tidak mengembalikan blueprint gambar baru.');
-  }
-  const cleaned = textPart.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-  const parsed = JSON.parse(cleaned) as unknown;
-  return sanitizeVectorBlueprint(parsed, currentScript.englishSubject);
-}
-
-/**
- * Generates an instant offline demo script + rich programmatic vector blueprint (Local Dev Demo Mode).
+ * Helper used in unit tests to construct a valid sample plan deterministically.
  */
 export function buildDemoScriptPlan(rawInput: string, forcedCtaStyle?: CtaStyle): ShortsScriptPlan {
   const style = forcedCtaStyle ?? getNextCtaStyle();
   const clean = rawInput.trim() || 'cute chubby cat';
-  const fb = CTA_FALLBACK_LINES[style];
+  const cta = buildDynamicFallbackCta(style, clean);
   const blueprint = getDemoVectorBlueprint(clean);
-  const lower = clean.toLowerCase();
-
-  const stepNarration2 = lower.includes('boba')
-    ? 'Add the cute pastel lid and straw!'
-    : lower.includes('frog')
-      ? 'Add two big round frog eyes and feet!'
-      : lower.includes('ghost')
-        ? 'Add two tiny wavy little arms!'
-        : 'Add cute ears, paws, and a curly tail!';
-
-  const stepNarration4 = lower.includes('boba')
-    ? 'Drop in yummy round boba pearls!'
-    : lower.includes('frog')
-      ? 'Draw the cute soft belly and nose!'
-      : lower.includes('ghost')
-        ? 'Add cute floating little stars nearby!'
-        : 'Add inner ears and cute little whiskers!';
 
   return sanitizeScriptPlan(
     {
@@ -405,7 +380,7 @@ export function buildDemoScriptPlan(rawInput: string, forcedCtaStyle?: CtaStyle)
         {
           stepNumber: 2,
           badgeText: 'STEP 2: OUTER PARTS',
-          narration: stepNarration2,
+          narration: 'Add cute ears, paws, and a curly tail!',
           visualFocus: 'outer attachments anchored to Step 1',
         },
         {
@@ -417,22 +392,23 @@ export function buildDemoScriptPlan(rawInput: string, forcedCtaStyle?: CtaStyle)
         {
           stepNumber: 4,
           badgeText: 'STEP 4: DETAILS',
-          narration: stepNarration4,
+          narration: 'Add the fun little finishing details!',
           visualFocus: 'cute finishing details',
         },
         {
           stepNumber: 5,
           badgeText: 'FINAL COLOR! ✨',
           narration: 'Color inside the lines and blush! Boom!',
-          visualFocus: 'bright pastel coloring, rosy cheeks, and sparkles',
+          visualFocus: 'bold bright colors, rosy cheeks, and sparkles',
         },
       ],
       blueprint,
-      ctaLine: fb.line,
-      ctaBannerText: fb.banner,
+      ctaLine: cta.line,
+      ctaBannerText: cta.banner,
+      ctaCommentPrompt: cta.commentPrompt,
       youtubeMeta: {
         title: `Easy ${/^cute\b/i.test(clean) ? '' : 'Cute '}${clean.replace(/\b\w/g, (c) => c.toUpperCase())} Drawing in 10 Seconds! ✏️✨`,
-        description: `Learn how to draw a super ${/^cute\b/i.test(clean) ? '' : 'cute '}kawaii ${clean} step-by-step in 10 seconds! Save this for practice and comment what I should draw next!`,
+        description: `Learn how to draw a super ${/^cute\b/i.test(clean) ? '' : 'cute '}kawaii ${clean} step-by-step in 10 seconds!`,
         hashtags: ['#howtodraw', '#kawaiidrawing', '#easydrawing', '#drawingtutorial', '#shorts'],
       },
     },

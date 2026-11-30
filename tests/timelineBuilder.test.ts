@@ -4,7 +4,7 @@ import { buildDemoScriptPlan } from '../src/services/scriptGenerator';
 
 describe('timelineBuilder', () => {
   it('clamps timeline duration strictly between 10.0s and 15.0s', () => {
-    const script = buildDemoScriptPlan('cute cat', 'playful_threat');
+    const script = buildDemoScriptPlan('cute cat', 'subject_curse');
     const shortTl = buildVideoTimeline(script, 6.2);
     const idealTl = buildVideoTimeline(script, 12.6);
     const longTl = buildVideoTimeline(script, 22.5);
@@ -15,15 +15,16 @@ describe('timelineBuilder', () => {
   });
 
   it('produces 7 contiguous non-overlapping segments (hook + 5 steps + cta)', () => {
-    const script = buildDemoScriptPlan('baby dragon', 'guilt_trip');
+    const script = buildDemoScriptPlan('baby dragon', 'name_challenge');
     const tl = buildVideoTimeline(script, 13.4);
 
     expect(tl.segments).toHaveLength(7);
     expect(tl.segments[0].id).toBe('hook');
-    expect(tl.segments[0].frameIndex).toBe(4); // Teases final colorful kawaii artwork at 0.0s
-    expect(tl.segments[1].frameIndex).toBe(0); // Step 1
-    expect(tl.segments[5].frameIndex).toBe(4); // Step 5
+    expect(tl.segments[0].frameIndex).toBe(4);
+    expect(tl.segments[1].frameIndex).toBe(0);
+    expect(tl.segments[5].frameIndex).toBe(4);
     expect(tl.segments[6].id).toBe('cta');
+    expect(tl.segments[6].badgeText).toBe('YOUR TURN! ✏️');
 
     for (let i = 1; i < tl.segments.length; i++) {
       expect(tl.segments[i].startTime).toBeCloseTo(tl.segments[i - 1].endTime, 2);
@@ -33,7 +34,7 @@ describe('timelineBuilder', () => {
   });
 
   it('generates word-level karaoke captions including CTA cues', () => {
-    const script = buildDemoScriptPlan('happy frog', 'direct_push');
+    const script = buildDemoScriptPlan('happy frog', 'next_vote');
     const tl = buildVideoTimeline(script, 12.0);
 
     expect(tl.captions.length).toBeGreaterThanOrEqual(7);
