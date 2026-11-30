@@ -1,0 +1,454 @@
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, Sparkles } from 'lucide-react';
+import { APP_CONFIG } from './config/appConfig';
+import { LicenseGate } from './components/LicenseGate';
+import { StudioHeader } from './components/StudioHeader';
+import { PromptInputBar } from './components/PromptInputBar';
+import { GenerationStepper } from './components/GenerationStepper';
+import { ShortsPreviewPlayer } from './components/ShortsPreviewPlayer';
+import { QuickFixPanel } from './components/QuickFixPanel';
+import { ExportKitPanel } from './components/ExportKitPanel';
+import {
+  clearSession,
+  generateDeviceFingerprint,
+  loadSavedSession,
+} from './services/licenseService';
+import { getActiveGeminiApiKey, setLocalDevGeminiApiKey } from './services/geminiClient';
+import {
+  buildDemoScriptPlan,
+  buildFullNarrationText,
+  CTA_FALLBACK_LINES,
+  generateShortsScript,
+  getNextCtaStyle,
+} from './services/scriptGenerator';
+import {
+  generateFiveKawaiiFrames,
+  generateOfflineDemoFrames,
+  regenerateSingleFrame,
+} from './services/frameGenerator';
+import {
+  computeSqueakyPlaybackRate,
+  generateGeminiSqueakyTts,
+  generateOfflineDemoPcm,
+  renderMasterSqueakyMix,
+} from './services/audioEngine';
+import { buildVideoTimeline } from './engine/timelineBuilder';
+import {
+  exportPureMp4,
+  triggerBlobDownload,
+  type Mp4ExportProgress,
+  type Mp4ExportResult,
+} from './engine/mp4Exporter';
+import type {
+  AudioMixResult,
+  GeneratedFrame,
+  GenerationProgress,
+  LicenseSession,
+  ShortsScriptPlan,
+  VideoTimeline,
+} from './types/project';
+
+export const App: React.FC = () => {
+  const [session, setSession] = useState<LicenseSession | null>(null);
+  const [checkingSession, setCheckingSession] = useState(true);
+
+  // Local dev settings (hidden on Gemini Canvas production)
+  const [devApiKey, setDevApiKey] = useState<string>(() => getActiveGeminiApiKey());
+  const [showDevPanel, setShowDevPanel] = useState(false);
+
+  // Main creation state
+  const [promptInput, setPromptInput] = useState('cute chubby cat');
+  const [progress, setProgress] = useState<GenerationProgress>({
+    stage: 'idle',
+    message: '',
+    percent: 0,
+  });
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+
+  const [script, setScript] = useState<ShortsScriptPlan | null>(null);
+  const [frames, setFrames] = useState<GeneratedFrame[]>([]);
+  const [timeline, setTimeline] = useState<VideoTimeline | null>(null);
+  const [audioMix, setAudioMix] = useState<AudioMixResult | null>(null);
+
+  // Audio controls
+  const [squeakyPitch, setSqueakyPitch] = useState<number>(APP_CONFIG.tts.defaultSqueakyPitch);
+  const [sfxEnabled, setSfxEnabled] = useState<boolean>(true);
+  const [isRegeneratingVoice, setIsRegeneratingVoice] = useState(false);
+
+  // MP4 Export state
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState<Mp4ExportProgress | null>(null);
+  const [lastExport, setLastExport] = useState<Mp4ExportResult | null>(null);
+
+  // Restore saved license session if fingerprint still matches this browser
+  useEffect(() => {
+    const saved = loadSavedSession();
+    if (!saved) {
+      setCheckingSession(false);
+      return;
+    }
+    generateDeviceFingerprint()
+      .then(({ hash }) => {
+        if (saved.deviceHash === hash) {
+          setSession(saved);
+        } else {
+          clearSession();
+        }
+      })
+      .finally(() => setCheckingSession(false));
+  }, []);
+
+  const handleDevApiKeyChange = (val: string) => {
+    setDevApiKey(val);
+    setLocalDevGeminiApiKey(val);
+  };
+
+  const handleLogout = () => {
+    clearSession();
+    setSession(null);
+  };
+
+  const rebuildMixAndTimeline = async (
+    currentScript: ShortsScriptPlan,
+    rawPcm: Float32Array,
+    rawSampleRate: number,
+    pitch: number,
+    withSfx: boolean
+  ) => {
+    const rawDurationSec = rawPcm.length / rawSampleRate;
+    const { playbackRate, targetDurationSec } = computeSqueakyPlaybackRate(
+      rawDurationSec,
+      pitch
+    );
+    const nextTimeline = buildVideoTimeline(currentScript, targetDurationSec);
+    const nextAudio = await renderMasterSqueakyMix(rawPcm, rawSampleRate, nextTimeline.segments, {
+      squeakyPitch: pitch,
+      sfxEnabled: withSfx,
+      targetDurationSec: nextTimeline.totalDurationSec,
+      playbackRate,
+    });
+    setTimeline(nextTimeline);
+    setAudioMix(nextAudio);
+  };
+
+  const handleGenerateAll = async () => {
+    setErrorBanner(null);
+    setLastExport(null);
+
+    try {
+      setProgress({
+        stage: 'scripting',
+        message: 'Gemini sedang menyusun script English US & CTA agresif...',
+        percent: 12,
+      });
+
+      const nextScript = await generateShortsScript(promptInput);
+      setScript(nextScript);
+
+      setProgress({
+        stage: 'frames',
+        message: 'Menyiapkan 5 frame Kawaii (Reverse-Anchored 5→1 agar super konsisten)...',
+        percent: 24,
+      });
+
+      const nextFrames = await generateFiveKawaiiFrames(nextScript, (stepNum, doneCount) => {
+        const pct = 24 + Math.round((doneCount / 5) * 52);
+        setProgress({
+          stage: 'frames',
+          message:
+            doneCount < 5
+              ? `Menggambar Frame Step ${stepNum} / 5 (Kawaii Cartoon)...`
+              : 'Semua 5 frame selesai & terkunci konsisten!',
+          percent: pct,
+          currentFrameStep: stepNum,
+        });
+      });
+      setFrames(nextFrames);
+
+      setProgress({
+        stage: 'audio',
+        message: 'Membuat suara TTS AI Gemini Squeaky + SFX transisi...',
+        percent: 82,
+      });
+
+      const fullNarration = buildFullNarrationText(nextScript);
+      const { pcmSamples, sampleRate } = await generateGeminiSqueakyTts(fullNarration);
+
+      setProgress({
+        stage: 'audio',
+        message: 'Menyinkronkan durasi 10–15 detik & karaoke captions...',
+        percent: 94,
+      });
+
+      await rebuildMixAndTimeline(nextScript, pcmSamples, sampleRate, squeakyPitch, sfxEnabled);
+
+      setProgress({
+        stage: 'ready',
+        message: 'Video Shorts siap dipreview & di-export ke MP4 murni!',
+        percent: 100,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Terjadi kesalahan saat generate.';
+      setErrorBanner(msg);
+      setProgress({ stage: 'error', message: msg, percent: 0 });
+    }
+  };
+
+  const handleRunOfflineDemo = async () => {
+    setErrorBanner(null);
+    setLastExport(null);
+    try {
+      setProgress({
+        stage: 'scripting',
+        message: 'Menyiapkan Demo Offline (tanpa API Key)...',
+        percent: 30,
+      });
+      const demoScript = buildDemoScriptPlan(promptInput);
+      setScript(demoScript);
+
+      setProgress({
+        stage: 'frames',
+        message: 'Merender & men-trace vektor garis-demi-garis Kawaii demo...',
+        percent: 60,
+      });
+      const demoFrames = await generateOfflineDemoFrames(demoScript);
+      setFrames(demoFrames);
+
+      setProgress({
+        stage: 'audio',
+        message: 'Menyusun suara demo squeaky + SFX transisi...',
+        percent: 85,
+      });
+      const demoPcm = generateOfflineDemoPcm(14.6, 24000);
+      await rebuildMixAndTimeline(demoScript, demoPcm, 24000, squeakyPitch, sfxEnabled);
+
+      setProgress({
+        stage: 'ready',
+        message: 'Demo siap diuji!',
+        percent: 100,
+      });
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+      setProgress({ stage: 'error', message: 'Gagal menjalankan demo offline.', percent: 0 });
+    }
+  };
+
+  const handleRegenerateFrame = async (stepNumber: 1 | 2 | 3 | 4 | 5) => {
+    if (!script || frames.length !== 5) return;
+    setErrorBanner(null);
+    setFrames((prev) =>
+      prev.map((f) => ({ ...f, isRegenerating: stepNumber === 4 ? f.stepNumber <= 4 : true }))
+    );
+    try {
+      const refreshedAll = await regenerateSingleFrame(stepNumber, frames, script);
+      setFrames(refreshedAll.map((f) => ({ ...f, isRegenerating: false })));
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error ? err.message : `Gagal mengulang Frame Step ${stepNumber}.`
+      );
+      setFrames((prev) => prev.map((f) => ({ ...f, isRegenerating: false })));
+    }
+  };
+
+  const handlePitchChange = async (newPitch: number) => {
+    setSqueakyPitch(newPitch);
+    if (script && audioMix) {
+      await rebuildMixAndTimeline(
+        script,
+        audioMix.rawPcmSamples,
+        audioMix.rawSampleRate,
+        newPitch,
+        sfxEnabled
+      );
+    }
+  };
+
+  const handleToggleSfx = async (enabled: boolean) => {
+    setSfxEnabled(enabled);
+    if (script && audioMix) {
+      await rebuildMixAndTimeline(
+        script,
+        audioMix.rawPcmSamples,
+        audioMix.rawSampleRate,
+        squeakyPitch,
+        enabled
+      );
+    }
+  };
+
+  const handleUpdateScript = (updated: ShortsScriptPlan) => {
+    setScript(updated);
+    if (timeline) {
+      setTimeline(buildVideoTimeline(updated, timeline.totalDurationSec));
+    }
+  };
+
+  const handleShuffleCta = () => {
+    if (!script) return;
+    const nextStyle = getNextCtaStyle(script.ctaStyle);
+    const preset = CTA_FALLBACK_LINES[nextStyle];
+    const updated: ShortsScriptPlan = {
+      ...script,
+      ctaStyle: nextStyle,
+      ctaLine: preset.line,
+      ctaBannerText: preset.banner,
+    };
+    handleUpdateScript(updated);
+  };
+
+  const handleRegenerateVoice = async () => {
+    if (!script) return;
+    setIsRegeneratingVoice(true);
+    setErrorBanner(null);
+    try {
+      const fullNarration = buildFullNarrationText(script);
+      const { pcmSamples, sampleRate } = await generateGeminiSqueakyTts(fullNarration);
+      await rebuildMixAndTimeline(script, pcmSamples, sampleRate, squeakyPitch, sfxEnabled);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Gagal membuat ulang suara TTS.');
+    } finally {
+      setIsRegeneratingVoice(false);
+    }
+  };
+
+  const handleExportMp4 = async () => {
+    if (!script || !timeline || !audioMix || frames.length !== 5) return;
+    setIsExporting(true);
+    setErrorBanner(null);
+    setExportProgress({
+      phase: 'preparing',
+      percent: 2,
+      label: 'Memulai encoder MP4...',
+    });
+
+    try {
+      const res = await exportPureMp4(
+        script,
+        timeline,
+        frames.map((f) => f.dataUrl),
+        audioMix.mixedBuffer,
+        (p) => setExportProgress(p)
+      );
+      setLastExport(res);
+      triggerBlobDownload(res.blob, res.filename);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Gagal merender video MP4.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  if (checkingSession) {
+    return (
+      <div className="min-h-screen bg-[#090d16] flex items-center justify-center text-slate-400 text-sm">
+        Memeriksa status lisensi browser...
+      </div>
+    );
+  }
+
+  if (!session) {
+    return <LicenseGate onAuthenticated={setSession} />;
+  }
+
+  const isBusy =
+    progress.stage === 'scripting' ||
+    progress.stage === 'frames' ||
+    progress.stage === 'audio' ||
+    isExporting;
+
+  const hasResult = Boolean(script && frames.length === 5 && timeline && audioMix);
+
+  return (
+    <div className="min-h-screen bg-[#090d16] text-slate-100 pb-16">
+      <StudioHeader
+        session={session}
+        onLogout={handleLogout}
+        devApiKey={devApiKey}
+        onDevApiKeyChange={handleDevApiKeyChange}
+        showDevPanel={showDevPanel}
+        onToggleDevPanel={() => setShowDevPanel((v) => !v)}
+      />
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
+        <PromptInputBar
+          value={promptInput}
+          onChange={setPromptInput}
+          onGenerate={handleGenerateAll}
+          onRunOfflineDemo={handleRunOfflineDemo}
+          isBusy={isBusy}
+        />
+
+        {errorBanner && (
+          <div className="rounded-2xl bg-red-500/10 border border-red-500/30 p-4 flex items-start gap-3 text-sm text-red-200">
+            <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-bold text-red-300 mb-0.5">Terjadi Kendala</div>
+              <div className="text-xs leading-relaxed">{errorBanner}</div>
+            </div>
+          </div>
+        )}
+
+        <GenerationStepper progress={progress} />
+
+        {hasResult && script && timeline && audioMix ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Left column: 9:16 Live Preview */}
+            <div className="lg:col-span-4 lg:sticky lg:top-24">
+              <ShortsPreviewPlayer
+                script={script}
+                frames={frames}
+                timeline={timeline}
+                audioMix={audioMix}
+              />
+            </div>
+
+            {/* Right column: Quick-Fix + Export & YT Shorts Kit */}
+            <div className="lg:col-span-8 space-y-6">
+              <ExportKitPanel
+                script={script}
+                onExportMp4={handleExportMp4}
+                exportProgress={exportProgress}
+                lastExport={lastExport}
+                isExporting={isExporting}
+              />
+
+              <QuickFixPanel
+                script={script}
+                frames={frames}
+                squeakyPitch={squeakyPitch}
+                sfxEnabled={sfxEnabled}
+                onSqueakyPitchChange={handlePitchChange}
+                onToggleSfx={handleToggleSfx}
+                onRegenerateFrame={handleRegenerateFrame}
+                onUpdateScript={handleUpdateScript}
+                onShuffleCta={handleShuffleCta}
+                onRegenerateVoice={handleRegenerateVoice}
+                isRegeneratingVoice={isRegeneratingVoice}
+                isBusy={isBusy}
+              />
+            </div>
+          </div>
+        ) : (
+          progress.stage === 'idle' && (
+            <div className="rounded-3xl border border-dashed border-slate-800 bg-slate-900/30 p-10 text-center space-y-3">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-400/10 border border-amber-400/25 flex items-center justify-center">
+                <Sparkles className="w-7 h-7 text-amber-400" />
+              </div>
+              <h2 className="text-lg font-bold text-white">
+                Siap Bikin YouTube Shorts Tutorial Menggambar Basic!
+              </h2>
+              <p className="text-sm text-slate-400 max-w-xl mx-auto">
+                Cukup ketik objek apa pun di atas (boleh Bahasa Indonesia atau Inggris), lalu klik{' '}
+                <strong className="text-amber-300">Generate Shorts</strong>. RemukVidraw otomatis
+                membuat 5 frame Cute Kawaii konsisten, suara TTS Gemini <i>squeaky</i>, SFX
+                transisi, caption US, dan CTA agresif — siap export ke <b>MP4 Murni 1080×1920</b>.
+              </p>
+            </div>
+          )
+        )}
+      </main>
+    </div>
+  );
+};
+
+export default App;

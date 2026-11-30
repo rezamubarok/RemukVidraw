@@ -1,0 +1,7 @@
+node_modules/
+.env
+.env.local
+.DS_Store
+*.log
+# NOTE: dist/ is intentionally NOT ignored so GitHub / jsDelivr can serve
+# dist/remukvidraw.bundle.js and dist/remukvidraw.css directly to Gemini Canvas!

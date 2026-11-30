@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RemukVidraw — AI Kawaii Drawing Shorts Studio</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: #090d16;
+        color: #f8fafc;
+        font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+        min-height: 100vh;
+      }
+      #remuk-loader-screen {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        text-align: center;
+        padding: 24px;
+      }
+      .remuk-spinner {
+        width: 44px;
+        height: 44px;
+        border: 4px solid rgba(251, 191, 36, 0.2);
+        border-top-color: #fbbf24;
+        border-radius: 50%;
+        animation: remuk-spin 0.8s linear infinite;
+      }
+      @keyframes remuk-spin {
+        to { transform: rotate(360deg); }
+      }
+      .remuk-err-btn {
+        background: #fbbf24;
+        color: #090d16;
+        border: 0;
+        padding: 10px 18px;
+        border-radius: 10px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="remukvidraw-root">
+      <div id="remuk-loader-screen">
+        <div class="remuk-spinner"></div>
+        <div style="font-weight: 800; font-size: 20px; letter-spacing: -0.02em;">
+          Memuat RemukVidraw Studio...
+        </div>
+        <div id="remuk-loader-sub" style="color: #94a3b8; font-size: 13px;">
+          Menghubungkan otak AI Gemini Canvas & modul GitHub
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // ============================================================
+      // KONFIGURASI PRODUK (Siap Paste ke Gemini Canvas)
+      // ============================================================
+      window.__REMUK_CONFIG__ = {
+        version: '1.0.0',
+        brandName: 'RemukVidraw',
+        appsScriptUrl: 'https://script.google.com/macros/s/AKfycbzX1XP-Tv6V4Ua74bmiMAhuAHjVE0qy9eEqIWNGTWiNmq3Ka8H0iWk9qwjiYg9JIWwL/exec',
+        adminContactUrl: 'https://wa.me/6281234567890?text=Halo%20Admin%20RemukVidraw%2C%20saya%20butuh%20reset%20device%20lisensi.',
+        bundleBaseUrl: 'https://cdn.jsdelivr.net/gh/rezamubarok/RemukVidraw@main/dist'
+      };
+
+      (function bootRemukVidraw() {
+        var cfg = window.__REMUK_CONFIG__;
+        var base = cfg.bundleBaseUrl.replace(/\/+$/, '');
+        var bust = '?v=' + encodeURIComponent(cfg.version);
+
+        function showError(msg) {
+          var sub = document.getElementById('remuk-loader-sub');
+          if (sub) {
+            sub.innerHTML =
+              '<p style="color:#f87171;margin:8px 0 14px;">' + msg + '</p>' +
+              '<button class="remuk-err-btn" onclick="location.reload()">Coba Muat Ulang</button>';
+          }
+        }
+
+        // 1. Load compiled CSS from GitHub/jsDelivr
+        var link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = base + '/remukvidraw.css' + bust;
+        document.head.appendChild(link);
+
+        // 2. Load compiled self-contained IIFE bundle directly in Canvas origin
+        //    so fetch('https://generativelanguage.googleapis.com/...') keeps Canvas AI auth!
+        var script = document.createElement('script');
+        script.src = base + '/remukvidraw.bundle.js' + bust;
+        script.async = true;
+        script.onerror = function () {
+          showError('Gagal memuat modul dari GitHub CDN. Pastikan koneksi stabil & bundleBaseUrl sudah benar.');
+        };
+        document.body.appendChild(script);
+      })();
+    </script>
+  </body>
+</html>
