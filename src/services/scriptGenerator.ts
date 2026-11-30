@@ -205,28 +205,44 @@ function buildCtaStyleInstruction(style: CtaStyle): string {
 const BLUEPRINT_DSL_SPEC = `
 PROGRAMMATIC VECTOR DRAWING DSL (Coordinate space: 1000x1000, center is (500, 500), keep drawing cleanly inside x=180..820, y=180..820):
 Available shape objects inside blueprint.stepGroups[].shapes:
-- {"type":"circle","cx":500,"cy":400,"r":170,"fillColor":"#FED7AA","zOrder":"normal"}
-- {"type":"ellipse","cx":500,"cy":640,"rx":155,"ry":130,"rotationDeg":0,"fillColor":"#FED7AA","zOrder":"behind"}
-- {"type":"roundRect","x":340,"y":360,"w":320,"h":360,"r":40,"fillColor":"#FDE68A","zOrder":"normal"}
-- {"type":"polygon","points":[[340,360],[660,360],[610,750],[390,750]],"smooth":true,"close":true,"fillColor":"#FDE68A"}
-- {"type":"quad","x1":360,"y1":290,"cx":330,"cy":160,"x2":450,"y2":250,"fillColor":"#FDBA74","zOrder":"behind"}
-- {"type":"cubic","x1":640,"y1":690,"cx1":790,"cy1":680,"cx2":785,"cy2":530,"x2":710,"y2":565}
+- {"type":"circle","cx":500,"cy":400,"r":170,"fillColor":"#FF9F1C","zOrder":"front"}
+- {"type":"ellipse","cx":500,"cy":640,"rx":155,"ry":130,"rotationDeg":0,"fillColor":"#FF9F1C","zOrder":"behind"}
+- {"type":"roundRect","x":310,"y":320,"w":380,"h":56,"r":26,"fillColor":"#FF2A85","zOrder":"front"}
+- {"type":"polygon","points":[[340,355],[660,355],[615,765],[385,765]],"smooth":false,"close":true,"fillColor":"#FFCA3A","zOrder":"normal"}
+- {"type":"quad","x1":360,"y1":290,"cx":330,"cy":160,"x2":450,"y2":250,"fillColor":"#FF7B00","zOrder":"behind"}
+- {"type":"cubic","x1":640,"y1":690,"cx1":790,"cy1":680,"cx2":785,"cy2":530,"x2":710,"y2":565,"zOrder":"behind"}
 - {"type":"arc","cx":500,"cy":500,"r":90,"startAngleDeg":20,"endAngleDeg":160}
 - {"type":"line","x1":300,"y1":420,"x2":230,"y2":410}
 - {"type":"kawaiiEye","cx":425,"cy":400,"r":28}   // ALWAYS use kawaiiEye for cute eyes!
 - {"type":"kawaiiSmile","cx":500,"cy":445,"width":64,"style":"cat"}  // style: "cat" | "happy" | "open" | "tiny"
-- {"type":"blush","cx":375,"cy":442,"rx":28,"ry":15,"color":"#FB7185"}  // put in Step 5!
-- {"type":"sparkle","cx":250,"cy":250,"r":26,"color":"#FBBF24"}         // put in Step 5!
+- {"type":"blush","cx":375,"cy":442,"rx":28,"ry":15,"color":"#FF2A6D"}  // put in Step 5!
+- {"type":"sparkle","cx":250,"cy":250,"r":28,"color":"#FFD60A"}         // put in Step 5!
 
-CRITICAL ART QUALITY RULES:
-1. Build the drawing strictly so a 5-YEAR-OLD CHILD can follow step by step:
-   - Step 1: ONLY 1 to 2 big, simple starter geometric shapes (e.g. head circle + body ellipse, OR cup trapezoid, OR pizza triangle) with pleasant pastel "fillColor"!
-   - Step 2: Add main outer attachments (ears, wings, paws, legs, tail, lid/straw, crust, petals) anchored directly onto Step 1 coordinates! Use "zOrder":"behind" for ears/tails/body behind the head.
-   - Step 3: Add the adorable face! ALWAYS place 2 symmetrical "kawaiiEye" shapes (same cy, equally spaced left & right of head center) + 1 centered "kawaiiSmile" right between/below the eyes!
-   - Step 4: Add 3-6 cute finishing details (inner ears, whiskers, belly patch, spots, toppings, boba pearls, horns, stripes) cleanly aligned to the body!
-   - Step 5: Put 2 symmetrical rosy "blush" ovals (just outside/below the eyes) + 2-3 "sparkle" accents around the drawing!
-2. Every major closed shape in Steps 1, 2, 4 MUST include a harmonious cute pastel hex "fillColor" (used automatically in Step 5 marker coloring).
-3. Double-check all coordinates mathematically in "layoutNotes" BEFORE writing shapes so NO parts float detached or overlap awkwardly!
+CRITICAL ART QUALITY & ZERO-OVERDRAW RULES:
+1. STRICT Z-ORDER LAYERING (NEVER let lines cut across foreground shapes!):
+   - Every closed shape uses "zOrder": "behind" | "normal" | "front".
+   - The renderer automatically masks behind-lines with opaque white under foreground shapes!
+   - Therefore: ALWAYS set Head / Lid / Foreground Paws to "zOrder":"front", Main Cup/Torso to "zOrder":"normal", and Body-behind-head / Ears / Wings / Straw / Tail to "zOrder":"behind"!
+   - Keep inner details (eyes, smile, pearls, spots, toppings) strictly INSIDE the parent shape with >= 35px margin from outer walls so nothing collides with outlines!
+   - Do NOT draw duplicate or redundant overlapping strokes! Every single line must have a clear visual purpose.
+2. HIGH-CONTRAST VIBRANT KIDS COLOR PALETTE (NO WASHED-OUT PASTELS!):
+   - Kids LOVE bold, bright, punchy, high-contrast cartoon colors that pop on white paper!
+   - NEVER use pale pastel/cream washes like #FED7AA, #FDE68A, #E0F2FE, #FCE7F3.
+   - ALWAYS pick bold saturated high-contrast hex colors such as:
+     * Sunny Yellow: #FFD60A / #FFCA3A
+     * Juicy Orange: #FF9F1C / #FF7B00
+     * Hot Pink / Berry Red: #FF2A85 / #FF2A6D / #EF233C
+     * Electric Sky Blue: #00BBF9 / #0096C7
+     * Bright Lime / Grass Green: #4CC900 / #2B9348
+     * Pop Purple: #9B5DE5 / #7B2CBF
+     * Rich Chocolate / Dark Accent: #3D1808
+   - Use contrasting colors between adjacent parts (e.g. bright yellow cup + hot pink lid + electric blue straw + dark chocolate pearls!).
+3. 5-STEP KID-FRIENDLY PROGRESSION:
+   - Step 1: ONLY 1 to 2 clean starter geometric shapes (head circle + body oval, OR cup trapezoid, OR pizza slice).
+   - Step 2: Outer attachments (ears, wings, lid, straw, paws, tail) with correct "zOrder" ("behind" or "front") so ZERO lines overlap!
+   - Step 3: Symmetrical "kawaiiEye" pair + centered "kawaiiSmile" cleanly inside the face!
+   - Step 4: 3-6 clean non-overlapping details (inner ears, whiskers, pearls, spots, belly patch, stripes).
+   - Step 5: 2 bright rosy "blush" ovals (#FF2A6D) + 2-3 bright "sparkle" accents!
 `;
 
 export async function generateShortsScript(

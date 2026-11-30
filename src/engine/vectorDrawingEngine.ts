@@ -1,4 +1,5 @@
 import type {
+  ShapeZOrder,
   VectorDrawingBlueprint,
   VectorPrimitive,
   VectorStepGroup,
@@ -16,20 +17,26 @@ export interface CompiledStroke {
   length: number;
   strokeColor: string;
   lineWidth: number;
+  /** True for closed foreground/body shapes that cleanly occlude behind-strokes (eliminates X-ray overdraw!) */
+  occludeClosed: boolean;
+  /** Optional immediate fill right after drawing (e.g. solid black kawaii eyes, open pink mouth) */
   fillAfterDraw?: string;
-  fillOpacity?: number;
   /** Optional glossy highlight dot drawn right after eye pupil finishes */
   highlightDot?: { cx: number; cy: number; r: number };
-  zOrder: 'behind' | 'normal';
+  /** Exact Painter's Algorithm layer: 0=behind, 1=normal, 2=front, 3=face, 4=detail */
+  zRank: number;
+  /** Linked color fill id (for unified Painter's Algorithm layering in Step 5 & final) */
+  linkedFillId?: number;
 }
 
 export interface CompiledColorFill {
   id: number;
-  points: Point2D[]; // Closed polygon contour to clip coloring strokes inside!
+  points: Point2D[];
   fillColor: string;
   opacity: number;
-  zOrder: 'behind' | 'normal';
-  /** Diagonal zig-zag marker sweep path clipped inside this exact shape! */
+  zRank: number;
+  /** True for blush/accents that don't have a black outline stroke */
+  isStandaloneOverlay?: boolean;
   sweepPoints: Point2D[];
   sweepLength: number;
   brushWidth: number;
@@ -57,6 +64,7 @@ export interface VectorPenCursor {
   penDown: boolean;
   liftAmount: number;
   isColorMarker: boolean;
+  markerColor?: string;
 }
 
 function dist(a: Point2D, b: Point2D): number {
@@ -67,6 +75,77 @@ function polyLength(pts: Point2D[]): number {
   let l = 0;
   for (let i = 1; i < pts.length; i++) l += dist(pts[i - 1], pts[i]);
   return l;
+}
+
+/**
+ * Automatically boosts pale/washed-out pastel hex colors into bold, high-contrast, kid-friendly vibrant colors!
+ * Preserves pure white (#FFFFFF), near-white highlights, and intentional dark/chocolate tones.
+ */
+export function boostToKidVibrantColor(hex: string): string {
+  const clean = hex.trim();
+  const m = clean.match(/^#([0-9a-f]{6})$/i);
+  if (!m) return clean;
+
+  const num = parseInt(m[1], 16);
+  const r = ((num >> 16) & 255) / 255;
+  const g = ((num >> 8) & 255) / 255;
+  const b = (num & 255) / 255;
+
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  let h = 0;
+  let s = 0;
+  let l = (max + min) / 2;
+
+  // Keep pure white / ultra-light white highlights and dark browns/blacks untouched
+  if (l >= 0.96 || l <= 0.22 || d < 0.04) {
+    return clean;
+  }
+
+  s = d / (1 - Math.abs(2 * l - 1));
+  if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+  else if (max === g) h = ((b - r) / d + 2) / 6;
+  else h = ((r - g) / d + 4) / 6;
+
+  // Boost saturation & bring washed-out high lightness (> 0.68) down into rich punchy candy contrast!
+  if (l > 0.64) {
+    l = 0.56 + (l - 0.64) * 0.25; // Pulls 0.85 pale pastel down to crisp ~0.61 vibrant!
+  }
+  if (s < 0.82) {
+    s = Math.min(0.98, Math.max(0.84, s * 1.35));
+  }
+
+  const hue2rgb = (p: number, q: number, tRaw: number) => {
+    let t = tRaw;
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const rr = Math.round(hue2rgb(p, q, h + 1 / 3) * 255);
+  const gg = Math.round(hue2rgb(p, q, h) * 255);
+  const bb = Math.round(hue2rgb(p, q, h - 1 / 3) * 255);
+
+  return (
+    '#' +
+    [rr, gg, bb]
+      .map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0'))
+      .join('')
+      .toUpperCase()
+  );
+}
+
+function zOrderToRank(zOrder: ShapeZOrder | undefined, defaultRank = 1): number {
+  if (zOrder === 'behind') return 0;
+  if (zOrder === 'front') return 2;
+  if (zOrder === 'normal') return 1;
+  return defaultRank;
 }
 
 function sampleCircle(cx: number, cy: number, r: number, startDeg = -90, steps = 56): Point2D[] {
@@ -91,7 +170,6 @@ function sampleEllipse(
   const rot = (rotDeg * Math.PI) / 180;
   const cosR = Math.cos(rot);
   const sinR = Math.sin(rot);
-  // Start at 12 o'clock (-PI/2) and draw clockwise!
   for (let i = 0; i <= steps; i++) {
     const a = -Math.PI / 2 + (i / steps) * Math.PI * 2;
     const lx = Math.cos(a) * rx;
@@ -176,7 +254,6 @@ function sampleRoundRect(x: number, y: number, w: number, h: number, rRaw = 24):
       pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
     }
   };
-  // Start top-center -> clockwise
   pts.push({ x: x + w / 2, y });
   pushArc(x + w - r, y + r, -Math.PI / 2, 0);
   pushArc(x + w - r, y + h - r, 0, Math.PI / 2);
@@ -210,7 +287,6 @@ function samplePolygon(
     return out;
   }
 
-  // Smooth rounded kawaii polygon via quadratic midpoints
   const out: Point2D[] = [];
   const n = base.length;
   if (close) {
@@ -243,9 +319,6 @@ function samplePolygon(
   return out;
 }
 
-/**
- * Generates diagonal zig-zag marker strokes covering the exact bounding box of a closed shape.
- */
 function buildShapeMarkerSweep(contour: Point2D[]): {
   sweepPoints: Point2D[];
   sweepLength: number;
@@ -293,10 +366,6 @@ function buildShapeMarkerSweep(contour: Point2D[]): {
   };
 }
 
-/**
- * Auto-scales & centers ALL coordinates in the compiled drawing into [130..870] x [130..870]
- * so even if Gemini draws off-center or slightly small/large, the tutorial is ALWAYS perfectly framed!
- */
 function autoFitCompiledDrawing(drawing: CompiledVectorDrawing): CompiledVectorDrawing {
   let minX = Infinity;
   let minY = Infinity;
@@ -318,7 +387,7 @@ function autoFitCompiledDrawing(drawing: CompiledVectorDrawing): CompiledVectorD
     return drawing;
   }
 
-  const targetBox = 720; // Leaves generous 140px clean sketchbook margin on all sides!
+  const targetBox = 720;
   const srcW = maxX - minX;
   const srcH = maxY - minY;
   const scale = Math.min(targetBox / srcW, targetBox / srcH);
@@ -338,7 +407,10 @@ function autoFitCompiledDrawing(drawing: CompiledVectorDrawing): CompiledVectorD
       ...s,
       points: pts,
       length: polyLength(pts),
-      lineWidth: Math.max(8, Math.min(18, Math.round(s.lineWidth * Math.min(1.25, Math.max(0.85, scale))))),
+      lineWidth: Math.max(
+        9,
+        Math.min(18, Math.round(s.lineWidth * Math.min(1.25, Math.max(0.85, scale))))
+      ),
       highlightDot: s.highlightDot
         ? {
             cx: dstCx + (s.highlightDot.cx - srcCx) * scale,
@@ -375,7 +447,8 @@ function autoFitCompiledDrawing(drawing: CompiledVectorDrawing): CompiledVectorD
 }
 
 /**
- * Compiles a Gemini Text multi-step VectorDrawingBlueprint into exact sub-pixel strokes & color fills.
+ * Compiles a multi-step VectorDrawingBlueprint into Painter's-Algorithm-layered strokes & vibrant fills
+ * so foreground shapes cleanly occlude overlapping behind-lines (ZERO X-ray overdraw!).
  */
 export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): CompiledVectorDrawing {
   const strokes: CompiledStroke[] = [];
@@ -393,22 +466,32 @@ export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): Compi
 
   const pushColorFill = (
     points: Point2D[],
-    fillColor: string | undefined,
-    zOrder: 'behind' | 'normal' = 'normal',
-    opacity = 1
-  ) => {
-    if (!fillColor || fillColor === 'none' || fillColor === 'transparent' || points.length < 3) {
-      return;
+    rawFillColor: string | undefined,
+    zRank: number,
+    opacity = 1,
+    isStandaloneOverlay = false
+  ): number | undefined => {
+    if (
+      !rawFillColor ||
+      rawFillColor === 'none' ||
+      rawFillColor === 'transparent' ||
+      points.length < 3
+    ) {
+      return undefined;
     }
+    const vibrantColor = boostToKidVibrantColor(rawFillColor);
+    const id = nextFillId++;
     const sweep = buildShapeMarkerSweep(points);
     colorFills.push({
-      id: nextFillId++,
+      id,
       points,
-      fillColor,
+      fillColor: vibrantColor,
       opacity,
-      zOrder,
+      zRank,
+      isStandaloneOverlay,
       ...sweep,
     });
+    return id;
   };
 
   const getGroupShapes = (stepNum: 1 | 2 | 3 | 4 | 5): VectorPrimitive[] => {
@@ -416,25 +499,32 @@ export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): Compi
     return found?.shapes ?? [];
   };
 
-  // Compile Ink Drawing Steps 1..4 in exact pedagogical order!
   for (const stage of [1, 2, 3, 4] as const) {
     const startIdx = strokes.length;
     const shapes = getGroupShapes(stage);
 
     for (const sh of shapes) {
+      // Default zRank by pedagogical layer if not explicitly set:
+      // Stage 1-2: behind(0), normal(1), front(2) | Stage 3 (face): 3 | Stage 4 (details): 4 (unless 'behind')
+      const defaultRank = stage === 3 ? 3 : stage === 4 ? 4 : 1;
+
       if (sh.type === 'circle') {
+        const zRank = zOrderToRank(sh.zOrder, defaultRank);
         const pts = sampleCircle(sh.cx, sh.cy, Math.max(4, sh.r));
+        const fillId = pushColorFill(pts, sh.fillColor, zRank);
         strokes.push({
           id: nextStrokeId++,
           stage,
           points: pts,
           length: polyLength(pts),
-          strokeColor: sh.strokeColor || '#111827',
-          lineWidth: sh.lineWidth || 13,
-          zOrder: sh.zOrder || 'normal',
+          strokeColor: sh.strokeColor || '#0F172A',
+          lineWidth: sh.lineWidth || 14,
+          occludeClosed: true,
+          zRank,
+          linkedFillId: fillId,
         });
-        pushColorFill(pts, sh.fillColor, sh.zOrder || 'normal');
       } else if (sh.type === 'ellipse') {
+        const zRank = zOrderToRank(sh.zOrder, defaultRank);
         const pts = sampleEllipse(
           sh.cx,
           sh.cy,
@@ -442,40 +532,48 @@ export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): Compi
           Math.max(4, sh.ry),
           sh.rotationDeg || 0
         );
+        const fillId = pushColorFill(pts, sh.fillColor, zRank);
         strokes.push({
           id: nextStrokeId++,
           stage,
           points: pts,
           length: polyLength(pts),
-          strokeColor: sh.strokeColor || '#111827',
-          lineWidth: sh.lineWidth || 13,
-          zOrder: sh.zOrder || 'normal',
+          strokeColor: sh.strokeColor || '#0F172A',
+          lineWidth: sh.lineWidth || 14,
+          occludeClosed: true,
+          zRank,
+          linkedFillId: fillId,
         });
-        pushColorFill(pts, sh.fillColor, sh.zOrder || 'normal');
       } else if (sh.type === 'roundRect') {
+        const zRank = zOrderToRank(sh.zOrder, defaultRank);
         const pts = sampleRoundRect(sh.x, sh.y, Math.max(8, sh.w), Math.max(8, sh.h), sh.r ?? 28);
+        const fillId = pushColorFill(pts, sh.fillColor, zRank);
         strokes.push({
           id: nextStrokeId++,
           stage,
           points: pts,
           length: polyLength(pts),
-          strokeColor: sh.strokeColor || '#111827',
-          lineWidth: sh.lineWidth || 13,
-          zOrder: sh.zOrder || 'normal',
+          strokeColor: sh.strokeColor || '#0F172A',
+          lineWidth: sh.lineWidth || 14,
+          occludeClosed: true,
+          zRank,
+          linkedFillId: fillId,
         });
-        pushColorFill(pts, sh.fillColor, sh.zOrder || 'normal');
       } else if (sh.type === 'arc') {
+        const zRank = zOrderToRank(sh.zOrder, defaultRank);
         const pts = sampleArc(sh.cx, sh.cy, Math.max(4, sh.r), sh.startAngleDeg, sh.endAngleDeg);
         strokes.push({
           id: nextStrokeId++,
           stage,
           points: pts,
           length: polyLength(pts),
-          strokeColor: sh.strokeColor || '#111827',
-          lineWidth: sh.lineWidth || 12,
-          zOrder: 'normal',
+          strokeColor: sh.strokeColor || '#0F172A',
+          lineWidth: sh.lineWidth || 13,
+          occludeClosed: false,
+          zRank,
         });
       } else if (sh.type === 'line') {
+        const zRank = zOrderToRank(sh.zOrder, defaultRank);
         const pts = [
           { x: sh.x1, y: sh.y1 },
           { x: (sh.x1 + sh.x2) / 2, y: (sh.y1 + sh.y2) / 2 },
@@ -486,55 +584,62 @@ export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): Compi
           stage,
           points: pts,
           length: polyLength(pts),
-          strokeColor: sh.strokeColor || '#111827',
-          lineWidth: sh.lineWidth || 10,
-          zOrder: 'normal',
+          strokeColor: sh.strokeColor || '#0F172A',
+          lineWidth: sh.lineWidth || 11,
+          occludeClosed: false,
+          zRank,
         });
       } else if (sh.type === 'quad') {
+        const zRank = zOrderToRank(sh.zOrder, defaultRank);
         const pts = sampleQuad(sh.x1, sh.y1, sh.cx, sh.cy, sh.x2, sh.y2);
         if (sh.close) pts.push({ x: sh.x1, y: sh.y1 });
+        const fillContour = [...pts, { x: sh.x1, y: sh.y1 }];
+        const fillId = sh.fillColor ? pushColorFill(fillContour, sh.fillColor, zRank) : undefined;
         strokes.push({
           id: nextStrokeId++,
           stage,
           points: pts,
           length: polyLength(pts),
-          strokeColor: sh.strokeColor || '#111827',
-          lineWidth: sh.lineWidth || 12,
-          zOrder: sh.zOrder || 'normal',
+          strokeColor: sh.strokeColor || '#0F172A',
+          lineWidth: sh.lineWidth || 13,
+          occludeClosed: Boolean(sh.close || sh.fillColor),
+          zRank,
+          linkedFillId: fillId,
         });
-        if (sh.fillColor) {
-          pushColorFill([...pts, { x: sh.x1, y: sh.y1 }], sh.fillColor, sh.zOrder || 'normal');
-        }
       } else if (sh.type === 'cubic') {
+        const zRank = zOrderToRank(sh.zOrder, defaultRank);
         const pts = sampleCubic(sh.x1, sh.y1, sh.cx1, sh.cy1, sh.cx2, sh.cy2, sh.x2, sh.y2);
         if (sh.close) pts.push({ x: sh.x1, y: sh.y1 });
+        const fillContour = [...pts, { x: sh.x1, y: sh.y1 }];
+        const fillId = sh.fillColor ? pushColorFill(fillContour, sh.fillColor, zRank) : undefined;
         strokes.push({
           id: nextStrokeId++,
           stage,
           points: pts,
           length: polyLength(pts),
-          strokeColor: sh.strokeColor || '#111827',
-          lineWidth: sh.lineWidth || 12,
-          zOrder: sh.zOrder || 'normal',
+          strokeColor: sh.strokeColor || '#0F172A',
+          lineWidth: sh.lineWidth || 13,
+          occludeClosed: Boolean(sh.close || sh.fillColor),
+          zRank,
+          linkedFillId: fillId,
         });
-        if (sh.fillColor) {
-          pushColorFill([...pts, { x: sh.x1, y: sh.y1 }], sh.fillColor, sh.zOrder || 'normal');
-        }
       } else if (sh.type === 'polygon') {
+        const zRank = zOrderToRank(sh.zOrder, defaultRank);
         const pts = samplePolygon(sh.points, sh.close !== false, Boolean(sh.smooth));
         if (pts.length >= 2) {
+          const isClosed = sh.close !== false;
+          const fillId = sh.fillColor ? pushColorFill(pts, sh.fillColor, zRank) : undefined;
           strokes.push({
             id: nextStrokeId++,
             stage,
             points: pts,
             length: polyLength(pts),
-            strokeColor: sh.strokeColor || '#111827',
-            lineWidth: sh.lineWidth || 12,
-            zOrder: sh.zOrder || 'normal',
+            strokeColor: sh.strokeColor || '#0F172A',
+            lineWidth: sh.lineWidth || 14,
+            occludeClosed: isClosed,
+            zRank,
+            linkedFillId: fillId,
           });
-          if (sh.fillColor) {
-            pushColorFill(pts, sh.fillColor, sh.zOrder || 'normal');
-          }
         }
       } else if (sh.type === 'kawaiiEye') {
         const r = Math.max(10, Math.min(48, sh.r));
@@ -544,27 +649,45 @@ export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): Compi
           stage,
           points: pts,
           length: polyLength(pts),
-          strokeColor: '#111827',
+          strokeColor: '#0F172A',
           lineWidth: 10,
-          fillAfterDraw: '#111827',
+          occludeClosed: true,
+          fillAfterDraw: '#0F172A',
           highlightDot: { cx: sh.cx - r * 0.3, cy: sh.cy - r * 0.3, r: Math.max(4, r * 0.32) },
-          zOrder: 'normal',
+          zRank: 3,
         });
       } else if (sh.type === 'kawaiiSmile') {
         const hw = Math.max(12, sh.width / 2);
         const style = sh.style || 'happy';
         if (style === 'cat') {
-          const leftHalf = sampleQuad(sh.cx - hw, sh.cy, sh.cx - hw * 0.5, sh.cy + hw * 0.75, sh.cx, sh.cy + hw * 0.1, 16);
-          const rightHalf = sampleQuad(sh.cx, sh.cy + hw * 0.1, sh.cx + hw * 0.5, sh.cy + hw * 0.75, sh.cx + hw, sh.cy, 16);
+          const leftHalf = sampleQuad(
+            sh.cx - hw,
+            sh.cy,
+            sh.cx - hw * 0.5,
+            sh.cy + hw * 0.75,
+            sh.cx,
+            sh.cy + hw * 0.1,
+            16
+          );
+          const rightHalf = sampleQuad(
+            sh.cx,
+            sh.cy + hw * 0.1,
+            sh.cx + hw * 0.5,
+            sh.cy + hw * 0.75,
+            sh.cx + hw,
+            sh.cy,
+            16
+          );
           const pts = leftHalf.concat(rightHalf.slice(1));
           strokes.push({
             id: nextStrokeId++,
             stage,
             points: pts,
             length: polyLength(pts),
-            strokeColor: '#111827',
+            strokeColor: '#0F172A',
             lineWidth: 11,
-            zOrder: 'normal',
+            occludeClosed: false,
+            zRank: 3,
           });
         } else if (style === 'open') {
           const pts = [
@@ -577,10 +700,11 @@ export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): Compi
             stage,
             points: pts,
             length: polyLength(pts),
-            strokeColor: '#111827',
+            strokeColor: '#0F172A',
             lineWidth: 10,
-            fillAfterDraw: '#FB7185',
-            zOrder: 'normal',
+            occludeClosed: true,
+            fillAfterDraw: '#FF2A6D',
+            zRank: 3,
           });
         } else {
           const depth = style === 'tiny' ? hw * 0.55 : hw * 0.95;
@@ -590,20 +714,21 @@ export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): Compi
             stage,
             points: pts,
             length: polyLength(pts),
-            strokeColor: '#111827',
+            strokeColor: '#0F172A',
             lineWidth: 11,
-            zOrder: 'normal',
+            occludeClosed: false,
+            zRank: 3,
           });
         }
       } else if (sh.type === 'blush') {
         const pts = sampleEllipse(sh.cx, sh.cy, Math.max(8, sh.rx), Math.max(6, sh.ry), 0, 28);
-        pushColorFill(pts, sh.color || '#FB7185', 'normal', 0.58);
+        pushColorFill(pts, sh.color || '#FF3366', 4, 0.72, true);
       } else if (sh.type === 'sparkle') {
         sparkles.push({
           cx: sh.cx,
           cy: sh.cy,
           r: Math.max(12, sh.r),
-          color: sh.color || '#FBBF24',
+          color: boostToKidVibrantColor(sh.color || '#FFD60A'),
         });
       }
     }
@@ -611,42 +736,48 @@ export function compileVectorBlueprint(blueprint: VectorDrawingBlueprint): Compi
     stageRanges[stage] = { startIdx, endIdx: strokes.length };
   }
 
-  // Step 5 explicit blush & sparkles (plus any extra color accents)
+  // Step 5 explicit blush & sparkles
   for (const sh of getGroupShapes(5)) {
     if (sh.type === 'blush') {
       const pts = sampleEllipse(sh.cx, sh.cy, Math.max(8, sh.rx), Math.max(6, sh.ry), 0, 28);
-      pushColorFill(pts, sh.color || '#FB7185', 'normal', 0.6);
+      pushColorFill(pts, sh.color || '#FF3366', 4, 0.74, true);
     } else if (sh.type === 'sparkle') {
       sparkles.push({
         cx: sh.cx,
         cy: sh.cy,
         r: Math.max(12, sh.r),
-        color: sh.color || '#FBBF24',
+        color: boostToKidVibrantColor(sh.color || '#FFD60A'),
       });
     } else if (sh.type === 'circle' && sh.fillColor) {
-      pushColorFill(sampleCircle(sh.cx, sh.cy, Math.max(4, sh.r)), sh.fillColor, 'normal');
+      pushColorFill(sampleCircle(sh.cx, sh.cy, Math.max(4, sh.r)), sh.fillColor, 4, 1, true);
     } else if (sh.type === 'ellipse' && sh.fillColor) {
       pushColorFill(
         sampleEllipse(sh.cx, sh.cy, Math.max(4, sh.rx), Math.max(4, sh.ry), sh.rotationDeg || 0),
         sh.fillColor,
-        'normal'
+        4,
+        1,
+        true
       );
     }
   }
 
-  // Sort color fills so 'behind' fills paint first (ears/body before foreground paws/blush!)
+  // Painter's Algorithm sort for Step 5 coloring order: behind -> normal -> front -> overlays
   colorFills.sort((a, b) => {
-    if (a.zOrder === b.zOrder) return a.id - b.id;
-    return a.zOrder === 'behind' ? -1 : 1;
+    if (a.zRank !== b.zRank) return a.zRank - b.zRank;
+    return a.id - b.id;
   });
 
-  // Ensure Step 5 always has at least 1 pastel fill even if Gemini forgot fillColors on closed shapes
   if (colorFills.length === 0 && strokes.length > 0) {
-    const firstClosed = strokes.find(
-      (s) => s.points.length > 10 && dist(s.points[0], s.points[s.points.length - 1]) < 24
-    );
+    const firstClosed = strokes.find((s) => s.occludeClosed && s.points.length > 10);
     if (firstClosed) {
-      pushColorFill(firstClosed.points, blueprint.primaryColor || '#FED7AA', 'behind', 0.95);
+      const fid = pushColorFill(
+        firstClosed.points,
+        blueprint.primaryColor || '#FF9F1C',
+        firstClosed.zRank,
+        1,
+        false
+      );
+      firstClosed.linkedFillId = fid;
     }
   }
 
@@ -711,10 +842,11 @@ function samplePolylineAt(
   };
 }
 
-function drawPartialStroke(
+function drawOccludingStroke(
   ctx: CanvasRenderingContext2D,
   stroke: CompiledStroke,
-  progress01: number
+  progress01: number,
+  fillOverride?: { fill: CompiledColorFill; fillProgress: number }
 ): void {
   const pts = stroke.points;
   if (pts.length < 2 || progress01 <= 0) return;
@@ -722,20 +854,32 @@ function drawPartialStroke(
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+
+  // 1. Opaque white occlusion for closed completed shapes -> ELIMINATES ALL X-RAY OVERDRAW!
+  if (progress01 >= 0.99 && stroke.occludeClosed) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.closePath();
+    ctx.fillStyle = stroke.fillAfterDraw || '#FFFFFF';
+    ctx.fill();
+
+    // 2. If in Step 5 or final, paint vibrant clipped marker color right inside this exact shape!
+    if (fillOverride && fillOverride.fillProgress > 0) {
+      drawClippedColorFill(ctx, fillOverride.fill, fillOverride.fillProgress);
+    }
+  }
+
+  // 3. Crisp black outline stroke on top of its own fill
   ctx.strokeStyle = stroke.strokeColor;
   ctx.lineWidth = stroke.lineWidth;
-
   ctx.beginPath();
   ctx.moveTo(pts[0].x, pts[0].y);
 
   if (progress01 >= 1) {
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-    if (stroke.fillAfterDraw) {
-      ctx.closePath();
-      ctx.fillStyle = stroke.fillAfterDraw;
-      ctx.fill();
-    }
     ctx.stroke();
+
     if (stroke.highlightDot) {
       ctx.beginPath();
       ctx.arc(stroke.highlightDot.cx, stroke.highlightDot.cy, stroke.highlightDot.r, 0, Math.PI * 2);
@@ -748,6 +892,7 @@ function drawPartialStroke(
     ctx.lineTo(sample.x, sample.y);
     ctx.stroke();
   }
+
   ctx.restore();
 }
 
@@ -760,7 +905,6 @@ function drawClippedColorFill(
   ctx.save();
   ctx.globalAlpha = fill.opacity;
 
-  // Clip strictly inside this shape's exact vector outline!
   ctx.beginPath();
   ctx.moveTo(fill.points[0].x, fill.points[0].y);
   for (let i = 1; i < fill.points.length; i++) {
@@ -777,7 +921,6 @@ function drawClippedColorFill(
 
   ctx.clip();
 
-  // Stroke the diagonal marker sweep cleanly inside the clipped shape!
   const pts = fill.sweepPoints;
   const sample = samplePolylineAt(pts, fill.sweepLength, progress01);
   ctx.lineCap = 'round';
@@ -810,8 +953,8 @@ function drawVectorSparkle(ctx: CanvasRenderingContext2D, sp: CompiledSparkle, s
 }
 
 /**
- * Renders the programmatic vector drawing at any stage (1..5 or 'final') into a target box on ctx,
- * returning the exact screen-space pen/marker cursor (0.0px error!).
+ * Renders the programmatic vector drawing using strict Painter's Algorithm z-order (ZERO X-ray overdraw!)
+ * with bold high-contrast kid-friendly colors and a dynamic multi-color brush marker in Step 5!
  */
 export function renderProgrammaticVectorStage(
   ctx: CanvasRenderingContext2D,
@@ -830,19 +973,53 @@ export function renderProgrammaticVectorStage(
   ctx.translate(boxX, boxY);
   ctx.scale(scale, scale);
 
+  // Lookup map from fillId -> CompiledColorFill
+  const fillById = new Map<number, CompiledColorFill>();
+  for (const f of drawing.colorFills) fillById.set(f.id, f);
+
+  // Helper: draw a set of strokes + standalone overlays in strict Painter's Algorithm zRank order!
+  const drawInPaintersOrder = (
+    visibleStrokes: Array<{ stroke: CompiledStroke; progress: number }>,
+    fillProgressById?: Map<number, number>
+  ) => {
+    const sorted = visibleStrokes.slice().sort((a, b) => {
+      if (a.stroke.zRank !== b.stroke.zRank) return a.stroke.zRank - b.stroke.zRank;
+      return a.stroke.id - b.stroke.id;
+    });
+
+    for (const item of sorted) {
+      const fId = item.stroke.linkedFillId;
+      const linkedFill = fId ? fillById.get(fId) : undefined;
+      const fProg = fId && fillProgressById ? fillProgressById.get(fId) ?? 0 : 0;
+      drawOccludingStroke(
+        ctx,
+        item.stroke,
+        item.progress,
+        linkedFill && fProg > 0 ? { fill: linkedFill, fillProgress: fProg } : undefined
+      );
+    }
+
+    // Standalone color overlays (e.g. rosy blush cheeks on top of head fill!)
+    if (fillProgressById) {
+      for (const f of drawing.colorFills) {
+        if (!f.isStandaloneOverlay) continue;
+        const fp = fillProgressById.get(f.id) ?? 0;
+        if (fp > 0) drawClippedColorFill(ctx, f, fp);
+      }
+    }
+  };
+
   if (mode === 'final') {
-    for (const fill of drawing.colorFills) {
-      drawClippedColorFill(ctx, fill, 1);
-    }
-    // Draw 'behind' strokes first, then 'normal' strokes on top so overlaps look clean!
-    for (const s of drawing.strokes) {
-      if (s.zOrder === 'behind') drawPartialStroke(ctx, s, 1);
-    }
-    for (const s of drawing.strokes) {
-      if (s.zOrder !== 'behind') drawPartialStroke(ctx, s, 1);
-    }
+    const fullFills = new Map<number, number>();
+    for (const f of drawing.colorFills) fullFills.set(f.id, 1);
+
+    drawInPaintersOrder(
+      drawing.strokes.map((stroke) => ({ stroke, progress: 1 })),
+      fullFills
+    );
+
     drawing.sparkles.forEach((sp, idx) => {
-      const pulse = 0.75 + 0.25 * Math.sin(pulseTimeSec * 8 + idx * 1.4);
+      const pulse = 0.78 + 0.22 * Math.sin(pulseTimeSec * 8 + idx * 1.4);
       drawVectorSparkle(ctx, sp, pulse);
     });
     ctx.restore();
@@ -850,8 +1027,9 @@ export function renderProgrammaticVectorStage(
   }
 
   if (mode === 5) {
-    // === STEP 5: COLORING INSIDE EACH CLOSED SHAPE WITH PINK MARKER! ===
+    // === STEP 5: DYNAMIC MULTI-COLOR MARKER COLORING INSIDE EACH CLOSED SHAPE! ===
     const fills = drawing.colorFills;
+    const fillProgressById = new Map<number, number>();
     let cursorLocal: VectorPenCursor | null = null;
 
     if (fills.length > 0) {
@@ -873,7 +1051,7 @@ export function renderProgrammaticVectorStage(
             fillIdx: i,
             from,
             to,
-            weight: Math.min(90, dist(from, to) * 0.25 + 20),
+            weight: Math.min(85, dist(from, to) * 0.25 + 18),
           });
         }
         spans.push({
@@ -903,6 +1081,7 @@ export function renderProgrammaticVectorStage(
               penDown: false,
               liftAmount: Math.sin(lt * Math.PI),
               isColorMarker: true,
+              markerColor: fills[sp.fillIdx].fillColor,
             };
           } else {
             activeFillIdx = sp.fillIdx;
@@ -916,6 +1095,7 @@ export function renderProgrammaticVectorStage(
               penDown: true,
               liftAmount: 0,
               isColorMarker: true,
+              markerColor: f.fillColor,
             };
           }
           break;
@@ -924,20 +1104,18 @@ export function renderProgrammaticVectorStage(
       }
 
       for (let i = 0; i < fills.length; i++) {
-        if (i < activeFillIdx) drawClippedColorFill(ctx, fills[i], 1);
-        else if (i === activeFillIdx && activeFillT > 0) drawClippedColorFill(ctx, fills[i], activeFillT);
+        if (i < activeFillIdx) fillProgressById.set(fills[i].id, 1);
+        else if (i === activeFillIdx && activeFillT > 0) {
+          fillProgressById.set(fills[i].id, activeFillT);
+        }
       }
     }
 
-    // Crisp black ink lines ALWAYS remain razor-sharp on top of the marker colors!
-    for (const s of drawing.strokes) {
-      if (s.zOrder === 'behind') drawPartialStroke(ctx, s, 1);
-    }
-    for (const s of drawing.strokes) {
-      if (s.zOrder !== 'behind') drawPartialStroke(ctx, s, 1);
-    }
+    drawInPaintersOrder(
+      drawing.strokes.map((stroke) => ({ stroke, progress: 1 })),
+      fillProgressById
+    );
 
-    // Pop sparkles near end of coloring!
     if (p > 0.78) {
       const spScale = Math.min(1, (p - 0.78) / 0.18);
       drawing.sparkles.forEach((sp) => drawVectorSparkle(ctx, sp, spScale));
@@ -952,11 +1130,10 @@ export function renderProgrammaticVectorStage(
     };
   }
 
-  // === STEPS 1..4: EXACT STROKE-BY-STROKE PROGRAMMATIC DRAWING ===
+  // === STEPS 1..4: ZERO-OVERDRAW STROKE-BY-STROKE PROGRAMMATIC DRAWING ===
   const range = drawing.stageRanges[mode];
   const slice = drawing.strokes.slice(range.startIdx, range.endIdx);
 
-  // Subtle beginner center crosshair only during Step 1
   if (mode === 1 && p < 0.96) {
     ctx.save();
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
@@ -1050,13 +1227,15 @@ export function renderProgrammaticVectorStage(
     completedUpTo = range.endIdx;
   }
 
-  // Draw completed strokes + partial active stroke cleanly
+  const visibleStrokes: Array<{ stroke: CompiledStroke; progress: number }> = [];
   for (let i = 0; i < completedUpTo; i++) {
-    drawPartialStroke(ctx, drawing.strokes[i], 1);
+    visibleStrokes.push({ stroke: drawing.strokes[i], progress: 1 });
   }
   if (activeStrokeIdx >= 0) {
-    drawPartialStroke(ctx, drawing.strokes[activeStrokeIdx], activeStrokeT);
+    visibleStrokes.push({ stroke: drawing.strokes[activeStrokeIdx], progress: activeStrokeT });
   }
+
+  drawInPaintersOrder(visibleStrokes);
 
   ctx.restore();
   if (!cursorLocal) return null;
@@ -1067,10 +1246,6 @@ export function renderProgrammaticVectorStage(
   };
 }
 
-/**
- * Renders 5 crisp thumbnail dataURLs directly from the compiled programmatic vector drawing
- * for instant display in the QuickFixPanel stage strip!
- */
 export function renderBlueprintStageThumbnails(drawing: CompiledVectorDrawing): string[] {
   const size = 360;
   const c = document.createElement('canvas');
@@ -1090,8 +1265,7 @@ export function renderBlueprintStageThumbnails(drawing: CompiledVectorDrawing): 
 }
 
 /**
- * Rich built-in programmatic demo blueprints for all 6 quick ideas (used in Offline Local Demo Mode
- * & as rock-solid reference templates).
+ * High-contrast, kid-friendly, ZERO-OVERDRAW built-in demo blueprints (proper behind/normal/front layering!).
  */
 export function getDemoVectorBlueprint(subject: string): VectorDrawingBlueprint {
   const s = subject.toLowerCase();
@@ -1099,47 +1273,47 @@ export function getDemoVectorBlueprint(subject: string): VectorDrawingBlueprint 
   if (s.includes('frog') || s.includes('katak') || s.includes('kodok')) {
     return {
       canvasSize: 1000,
-      primaryColor: '#86EFAC',
-      accentColor: '#BBF7D0',
+      primaryColor: '#4ADE00',
+      accentColor: '#FFD60A',
       stepGroups: [
         {
           stepNumber: 1,
           shapes: [
-            { type: 'ellipse', cx: 500, cy: 520, rx: 230, ry: 185, fillColor: '#86EFAC' },
+            { type: 'ellipse', cx: 500, cy: 530, rx: 230, ry: 185, fillColor: '#4CC900', zOrder: 'normal' },
           ],
         },
         {
           stepNumber: 2,
           shapes: [
-            { type: 'circle', cx: 365, cy: 335, r: 78, fillColor: '#86EFAC' },
-            { type: 'circle', cx: 635, cy: 335, r: 78, fillColor: '#86EFAC' },
-            { type: 'ellipse', cx: 330, cy: 675, rx: 56, ry: 34, fillColor: '#4ADE80' },
-            { type: 'ellipse', cx: 670, cy: 675, rx: 56, ry: 34, fillColor: '#4ADE80' },
+            { type: 'circle', cx: 365, cy: 345, r: 78, fillColor: '#4CC900', zOrder: 'behind' },
+            { type: 'circle', cx: 635, cy: 345, r: 78, fillColor: '#4CC900', zOrder: 'behind' },
+            { type: 'ellipse', cx: 330, cy: 690, rx: 58, ry: 34, fillColor: '#2B9348', zOrder: 'front' },
+            { type: 'ellipse', cx: 670, cy: 690, rx: 58, ry: 34, fillColor: '#2B9348', zOrder: 'front' },
           ],
         },
         {
           stepNumber: 3,
           shapes: [
-            { type: 'kawaiiEye', cx: 365, cy: 335, r: 30 },
-            { type: 'kawaiiEye', cx: 635, cy: 335, r: 30 },
-            { type: 'kawaiiSmile', cx: 500, cy: 490, width: 130, style: 'happy' },
+            { type: 'kawaiiEye', cx: 365, cy: 345, r: 30 },
+            { type: 'kawaiiEye', cx: 635, cy: 345, r: 30 },
+            { type: 'kawaiiSmile', cx: 500, cy: 495, width: 130, style: 'happy' },
           ],
         },
         {
           stepNumber: 4,
           shapes: [
-            { type: 'ellipse', cx: 500, cy: 615, rx: 120, ry: 72, fillColor: '#DCFCE7' },
-            { type: 'circle', cx: 472, cy: 445, r: 6 },
-            { type: 'circle', cx: 528, cy: 445, r: 6 },
+            { type: 'ellipse', cx: 500, cy: 622, rx: 122, ry: 68, fillColor: '#FFE600', zOrder: 'front' },
+            { type: 'circle', cx: 472, cy: 452, r: 7, fillColor: '#0F172A' },
+            { type: 'circle', cx: 528, cy: 452, r: 7, fillColor: '#0F172A' },
           ],
         },
         {
           stepNumber: 5,
           shapes: [
-            { type: 'blush', cx: 355, cy: 485, rx: 34, ry: 18, color: '#FB7185' },
-            { type: 'blush', cx: 645, cy: 485, rx: 34, ry: 18, color: '#FB7185' },
-            { type: 'sparkle', cx: 230, cy: 280, r: 26, color: '#FBBF24' },
-            { type: 'sparkle', cx: 770, cy: 290, r: 22, color: '#38BDF8' },
+            { type: 'blush', cx: 355, cy: 492, rx: 34, ry: 18, color: '#FF2A6D' },
+            { type: 'blush', cx: 645, cy: 492, rx: 34, ry: 18, color: '#FF2A6D' },
+            { type: 'sparkle', cx: 225, cy: 280, r: 28, color: '#FFD60A' },
+            { type: 'sparkle', cx: 775, cy: 295, r: 24, color: '#00BBF9' },
           ],
         },
       ],
@@ -1149,58 +1323,63 @@ export function getDemoVectorBlueprint(subject: string): VectorDrawingBlueprint 
   if (s.includes('boba') || s.includes('tea') || s.includes('cup') || s.includes('minum')) {
     return {
       canvasSize: 1000,
-      primaryColor: '#FDE68A',
-      accentColor: '#FBCFE8',
+      primaryColor: '#FFCA3A',
+      accentColor: '#FF2A85',
       stepGroups: [
         {
           stepNumber: 1,
           shapes: [
+            // Clean tapered trapezoid cup (normal layer)
             {
               type: 'polygon',
               points: [
-                [335, 360],
-                [665, 360],
-                [615, 760],
-                [385, 760],
+                [340, 355],
+                [660, 355],
+                [615, 765],
+                [385, 765],
               ],
-              smooth: true,
+              smooth: false,
               close: true,
-              fillColor: '#FDE68A',
+              fillColor: '#FFCA3A',
+              zOrder: 'normal',
             },
           ],
         },
         {
           stepNumber: 2,
           shapes: [
-            { type: 'roundRect', x: 310, y: 315, w: 380, h: 52, r: 24, fillColor: '#F9A8D4' },
-            { type: 'roundRect', x: 468, y: 155, w: 64, h: 165, r: 16, fillColor: '#F472B6', zOrder: 'behind' },
+            // Straw goes BEHIND the lid -> ZERO line crossing inside lid!
+            { type: 'roundRect', x: 466, y: 150, w: 68, h: 195, r: 16, fillColor: '#00BBF9', zOrder: 'behind' },
+            // Lid goes IN FRONT of both cup rim & straw -> ZERO overdraw!
+            { type: 'roundRect', x: 305, y: 318, w: 390, h: 58, r: 26, fillColor: '#FF2A85', zOrder: 'front' },
           ],
         },
         {
           stepNumber: 3,
           shapes: [
-            { type: 'kawaiiEye', cx: 430, cy: 505, r: 26 },
-            { type: 'kawaiiEye', cx: 570, cy: 505, r: 26 },
-            { type: 'kawaiiSmile', cx: 500, cy: 535, width: 64, style: 'happy' },
+            { type: 'kawaiiEye', cx: 430, cy: 500, r: 26 },
+            { type: 'kawaiiEye', cx: 570, cy: 500, r: 26 },
+            { type: 'kawaiiSmile', cx: 500, cy: 530, width: 64, style: 'happy' },
           ],
         },
         {
           stepNumber: 4,
           shapes: [
-            { type: 'circle', cx: 420, cy: 690, r: 26, fillColor: '#451A03' },
-            { type: 'circle', cx: 495, cy: 705, r: 26, fillColor: '#451A03' },
-            { type: 'circle', cx: 570, cy: 688, r: 26, fillColor: '#451A03' },
-            { type: 'circle', cx: 458, cy: 635, r: 24, fillColor: '#451A03' },
-            { type: 'circle', cx: 540, cy: 632, r: 24, fillColor: '#451A03' },
+            // Rich dark chocolate pearls cleanly spaced INSIDE the cup walls
+            { type: 'circle', cx: 432, cy: 705, r: 24, fillColor: '#3D1808', zOrder: 'front' },
+            { type: 'circle', cx: 500, cy: 712, r: 24, fillColor: '#3D1808', zOrder: 'front' },
+            { type: 'circle', cx: 568, cy: 705, r: 24, fillColor: '#3D1808', zOrder: 'front' },
+            { type: 'circle', cx: 466, cy: 650, r: 23, fillColor: '#3D1808', zOrder: 'front' },
+            { type: 'circle', cx: 534, cy: 650, r: 23, fillColor: '#3D1808', zOrder: 'front' },
           ],
         },
         {
           stepNumber: 5,
           shapes: [
-            { type: 'blush', cx: 382, cy: 545, rx: 28, ry: 15, color: '#FB7185' },
-            { type: 'blush', cx: 618, cy: 545, rx: 28, ry: 15, color: '#FB7185' },
-            { type: 'sparkle', cx: 270, cy: 260, r: 26, color: '#FBBF24' },
-            { type: 'sparkle', cx: 740, cy: 420, r: 22, color: '#F472B6' },
+            { type: 'blush', cx: 382, cy: 540, rx: 28, ry: 15, color: '#FF2A6D' },
+            { type: 'blush', cx: 618, cy: 540, rx: 28, ry: 15, color: '#FF2A6D' },
+            { type: 'sparkle', cx: 265, cy: 255, r: 28, color: '#FFD60A' },
+            { type: 'sparkle', cx: 745, cy: 420, r: 24, color: '#FF2A85' },
           ],
         },
       ],
@@ -1210,8 +1389,8 @@ export function getDemoVectorBlueprint(subject: string): VectorDrawingBlueprint 
   if (s.includes('ghost') || s.includes('hantu')) {
     return {
       canvasSize: 1000,
-      primaryColor: '#E0F2FE',
-      accentColor: '#BAE6FD',
+      primaryColor: '#00BBF9',
+      accentColor: '#FFD60A',
       stepGroups: [
         {
           stepNumber: 1,
@@ -1232,15 +1411,16 @@ export function getDemoVectorBlueprint(subject: string): VectorDrawingBlueprint 
               ],
               smooth: true,
               close: true,
-              fillColor: '#E0F2FE',
+              fillColor: '#00BBF9',
+              zOrder: 'normal',
             },
           ],
         },
         {
           stepNumber: 2,
           shapes: [
-            { type: 'quad', x1: 300, y1: 480, cx: 205, cy: 440, x2: 265, y2: 550, fillColor: '#E0F2FE' },
-            { type: 'quad', x1: 700, y1: 480, cx: 795, cy: 440, x2: 735, y2: 550, fillColor: '#E0F2FE' },
+            { type: 'quad', x1: 300, y1: 480, cx: 205, cy: 440, x2: 265, y2: 550, fillColor: '#00BBF9', zOrder: 'behind' },
+            { type: 'quad', x1: 700, y1: 480, cx: 795, cy: 440, x2: 735, y2: 550, fillColor: '#00BBF9', zOrder: 'behind' },
           ],
         },
         {
@@ -1254,35 +1434,36 @@ export function getDemoVectorBlueprint(subject: string): VectorDrawingBlueprint 
         {
           stepNumber: 4,
           shapes: [
-            { type: 'circle', cx: 760, cy: 270, r: 24, fillColor: '#FDE047' },
-            { type: 'circle', cx: 245, cy: 310, r: 16, fillColor: '#F9A8D4' },
+            { type: 'circle', cx: 760, cy: 270, r: 26, fillColor: '#FFD60A', zOrder: 'front' },
+            { type: 'circle', cx: 245, cy: 310, r: 18, fillColor: '#FF2A85', zOrder: 'front' },
           ],
         },
         {
           stepNumber: 5,
           shapes: [
-            { type: 'blush', cx: 368, cy: 492, rx: 30, ry: 16, color: '#FB7185' },
-            { type: 'blush', cx: 632, cy: 492, rx: 30, ry: 16, color: '#FB7185' },
-            { type: 'sparkle', cx: 260, cy: 230, r: 26, color: '#FBBF24' },
-            { type: 'sparkle', cx: 755, cy: 650, r: 22, color: '#38BDF8' },
+            { type: 'blush', cx: 368, cy: 492, rx: 30, ry: 16, color: '#FF2A6D' },
+            { type: 'blush', cx: 632, cy: 492, rx: 30, ry: 16, color: '#FF2A6D' },
+            { type: 'sparkle', cx: 260, cy: 230, r: 28, color: '#FFD60A' },
+            { type: 'sparkle', cx: 755, cy: 650, r: 24, color: '#9B5DE5' },
           ],
         },
       ],
     };
   }
 
-  // Default: Ultra-adorable Kid-Friendly Cute Chubby Cat (2 Circles First!)
+  // Default: Bold High-Contrast Kid-Friendly Cute Cat (ZERO Overdraw — Head in front of Body & Ears!)
   return {
     canvasSize: 1000,
-    layoutNotes: 'Head circle (500, 415) r=170, body oval (500, 640) rx=155 ry=135',
-    primaryColor: '#FED7AA',
-    accentColor: '#FDBA74',
+    layoutNotes: 'Head front (500,405), Body behind (500,640), Ears behind head, Paws front over body',
+    primaryColor: '#FF9F1C',
+    accentColor: '#FF2A85',
     stepGroups: [
       {
         stepNumber: 1,
         shapes: [
-          { type: 'ellipse', cx: 500, cy: 405, rx: 185, ry: 162, fillColor: '#FED7AA' },
-          { type: 'ellipse', cx: 500, cy: 640, rx: 158, ry: 135, fillColor: '#FED7AA', zOrder: 'behind' },
+          // Head is zOrder 'front' so it cleanly covers the top edge of Body & base of Ears!
+          { type: 'ellipse', cx: 500, cy: 405, rx: 185, ry: 162, fillColor: '#FF9F1C', zOrder: 'front' },
+          { type: 'ellipse', cx: 500, cy: 640, rx: 158, ry: 135, fillColor: '#FF9F1C', zOrder: 'behind' },
         ],
       },
       {
@@ -1296,7 +1477,7 @@ export function getDemoVectorBlueprint(subject: string): VectorDrawingBlueprint 
             cy: 155,
             x2: 452,
             y2: 248,
-            fillColor: '#FDBA74',
+            fillColor: '#FF7B00',
             zOrder: 'behind',
           },
           {
@@ -1307,12 +1488,12 @@ export function getDemoVectorBlueprint(subject: string): VectorDrawingBlueprint 
             cy: 155,
             x2: 642,
             y2: 295,
-            fillColor: '#FDBA74',
+            fillColor: '#FF7B00',
             zOrder: 'behind',
           },
-          { type: 'ellipse', cx: 422, cy: 625, rx: 38, ry: 28, rotationDeg: 14, fillColor: '#FFF7ED' },
-          { type: 'ellipse', cx: 578, cy: 625, rx: 38, ry: 28, rotationDeg: -14, fillColor: '#FFF7ED' },
-          { type: 'cubic', x1: 642, y1: 695, cx1: 790, cy1: 685, cx2: 785, cy2: 530, x2: 710, y2: 565 },
+          { type: 'ellipse', cx: 422, cy: 625, rx: 38, ry: 28, rotationDeg: 14, fillColor: '#FFE066', zOrder: 'front' },
+          { type: 'ellipse', cx: 578, cy: 625, rx: 38, ry: 28, rotationDeg: -14, fillColor: '#FFE066', zOrder: 'front' },
+          { type: 'cubic', x1: 642, y1: 695, cx1: 790, cy1: 685, cx2: 785, cy2: 530, x2: 710, y2: 565, zOrder: 'behind' },
         ],
       },
       {
@@ -1329,46 +1510,45 @@ export function getDemoVectorBlueprint(subject: string): VectorDrawingBlueprint 
           {
             type: 'quad',
             x1: 378,
-            y1: 282,
+            y1: 274,
             cx: 358,
-            cy: 205,
-            x2: 428,
-            y2: 256,
-            fillColor: '#FDA4AF',
+            cy: 200,
+            x2: 426,
+            y2: 252,
+            fillColor: '#FF2A85',
+            zOrder: 'behind',
           },
           {
             type: 'quad',
-            x1: 572,
-            y1: 256,
+            x1: 574,
+            y1: 252,
             cx: 642,
-            cy: 205,
+            cy: 200,
             x2: 622,
-            y2: 282,
-            fillColor: '#FDA4AF',
+            y2: 274,
+            fillColor: '#FF2A85',
+            zOrder: 'behind',
           },
-          { type: 'line', x1: 305, y1: 420, x2: 235, y2: 408 },
-          { type: 'line', x1: 305, y1: 454, x2: 235, y2: 462 },
-          { type: 'line', x1: 695, y1: 420, x2: 765, y2: 408 },
-          { type: 'line', x1: 695, y1: 454, x2: 765, y2: 462 },
+          { type: 'line', x1: 300, y1: 420, x2: 228, y2: 408 },
+          { type: 'line', x1: 300, y1: 454, x2: 228, y2: 462 },
+          { type: 'line', x1: 700, y1: 420, x2: 772, y2: 408 },
+          { type: 'line', x1: 700, y1: 454, x2: 772, y2: 462 },
         ],
       },
       {
         stepNumber: 5,
         shapes: [
-          { type: 'blush', cx: 376, cy: 442, rx: 28, ry: 15, color: '#FB7185' },
-          { type: 'blush', cx: 624, cy: 442, rx: 28, ry: 15, color: '#FB7185' },
-          { type: 'sparkle', cx: 245, cy: 250, r: 28, color: '#FBBF24' },
-          { type: 'sparkle', cx: 765, cy: 270, r: 22, color: '#38BDF8' },
-          { type: 'sparkle', cx: 745, cy: 740, r: 20, color: '#F472B6' },
+          { type: 'blush', cx: 376, cy: 442, rx: 28, ry: 15, color: '#FF2A6D' },
+          { type: 'blush', cx: 624, cy: 442, rx: 28, ry: 15, color: '#FF2A6D' },
+          { type: 'sparkle', cx: 245, cy: 250, r: 28, color: '#FFD60A' },
+          { type: 'sparkle', cx: 765, cy: 270, r: 24, color: '#00BBF9' },
+          { type: 'sparkle', cx: 745, cy: 740, r: 22, color: '#FF2A85' },
         ],
       },
     ],
   };
 }
 
-/**
- * Validates and sanitizes raw Gemini Text blueprint JSON into a guaranteed-safe VectorDrawingBlueprint.
- */
 export function sanitizeVectorBlueprint(
   raw: unknown,
   fallbackSubject: string
@@ -1382,18 +1562,33 @@ export function sanitizeVectorBlueprint(
   const num = (v: unknown, def: number): number =>
     typeof v === 'number' && Number.isFinite(v) ? v : def;
 
+  const parseZ = (v: unknown): ShapeZOrder | undefined =>
+    v === 'behind' || v === 'normal' || v === 'front' ? v : undefined;
+
   const sanitizeShape = (item: unknown): VectorPrimitive | null => {
     if (!item || typeof item !== 'object') return null;
     const s = item as Record<string, unknown>;
     const type = String(s.type || '').trim();
-    const fillColor = typeof s.fillColor === 'string' && s.fillColor.trim() ? s.fillColor.trim() : undefined;
-    const strokeColor = typeof s.strokeColor === 'string' && s.strokeColor.trim() ? s.strokeColor.trim() : undefined;
-    const lineWidth = typeof s.lineWidth === 'number' && Number.isFinite(s.lineWidth) ? s.lineWidth : undefined;
-    const zOrder = s.zOrder === 'behind' ? 'behind' : 'normal';
+    const fillColor =
+      typeof s.fillColor === 'string' && s.fillColor.trim() ? s.fillColor.trim() : undefined;
+    const strokeColor =
+      typeof s.strokeColor === 'string' && s.strokeColor.trim() ? s.strokeColor.trim() : undefined;
+    const lineWidth =
+      typeof s.lineWidth === 'number' && Number.isFinite(s.lineWidth) ? s.lineWidth : undefined;
+    const zOrder = parseZ(s.zOrder);
 
     switch (type) {
       case 'circle':
-        return { type: 'circle', cx: num(s.cx, 500), cy: num(s.cy, 500), r: Math.max(4, num(s.r, 120)), fillColor, strokeColor, lineWidth, zOrder };
+        return {
+          type: 'circle',
+          cx: num(s.cx, 500),
+          cy: num(s.cy, 500),
+          r: Math.max(4, num(s.r, 120)),
+          fillColor,
+          strokeColor,
+          lineWidth,
+          zOrder,
+        };
       case 'ellipse':
         return {
           type: 'ellipse',
@@ -1430,6 +1625,7 @@ export function sanitizeVectorBlueprint(
           endAngleDeg: num(s.endAngleDeg, 180),
           strokeColor,
           lineWidth,
+          zOrder,
         };
       case 'line':
         return {
@@ -1440,6 +1636,7 @@ export function sanitizeVectorBlueprint(
           y2: num(s.y2, 500),
           strokeColor,
           lineWidth,
+          zOrder,
         };
       case 'quad':
         return {
@@ -1494,7 +1691,12 @@ export function sanitizeVectorBlueprint(
         };
       }
       case 'kawaiiEye':
-        return { type: 'kawaiiEye', cx: num(s.cx, 430), cy: num(s.cy, 440), r: Math.max(10, num(s.r, 26)) };
+        return {
+          type: 'kawaiiEye',
+          cx: num(s.cx, 430),
+          cy: num(s.cy, 440),
+          r: Math.max(10, num(s.r, 26)),
+        };
       case 'kawaiiSmile':
         return {
           type: 'kawaiiSmile',
@@ -1513,7 +1715,7 @@ export function sanitizeVectorBlueprint(
           cy: num(s.cy, 480),
           rx: Math.max(10, num(s.rx, 28)),
           ry: Math.max(8, num(s.ry, 15)),
-          color: typeof s.color === 'string' && s.color.trim() ? s.color.trim() : '#FB7185',
+          color: typeof s.color === 'string' && s.color.trim() ? s.color.trim() : '#FF2A6D',
         };
       case 'sparkle':
         return {
@@ -1521,7 +1723,7 @@ export function sanitizeVectorBlueprint(
           cx: num(s.cx, 260),
           cy: num(s.cy, 260),
           r: Math.max(12, num(s.r, 24)),
-          color: typeof s.color === 'string' && s.color.trim() ? s.color.trim() : '#FBBF24',
+          color: typeof s.color === 'string' && s.color.trim() ? s.color.trim() : '#FFD60A',
         };
       default:
         return null;
@@ -1539,10 +1741,7 @@ export function sanitizeVectorBlueprint(
     return { stepNumber: stepNum, shapes };
   });
 
-  // Require at least 3 total ink shapes across Steps 1-4; otherwise fall back safely
-  const totalInkShapes = stepGroups
-    .slice(0, 4)
-    .reduce((sum, g) => sum + g.shapes.length, 0);
+  const totalInkShapes = stepGroups.slice(0, 4).reduce((sum, g) => sum + g.shapes.length, 0);
   if (totalInkShapes < 3 || stepGroups[0].shapes.length === 0) {
     return fallback;
   }
@@ -1552,11 +1751,11 @@ export function sanitizeVectorBlueprint(
     layoutNotes: typeof obj.layoutNotes === 'string' ? obj.layoutNotes : undefined,
     primaryColor:
       typeof obj.primaryColor === 'string' && obj.primaryColor.trim()
-        ? obj.primaryColor.trim()
+        ? boostToKidVibrantColor(obj.primaryColor.trim())
         : fallback.primaryColor,
     accentColor:
       typeof obj.accentColor === 'string' && obj.accentColor.trim()
-        ? obj.accentColor.trim()
+        ? boostToKidVibrantColor(obj.accentColor.trim())
         : fallback.accentColor,
     stepGroups,
   };

@@ -1,12 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
+  boostToKidVibrantColor,
   compileVectorBlueprint,
   getDemoVectorBlueprint,
   sanitizeVectorBlueprint,
 } from '../src/engine/vectorDrawingEngine';
 
 describe('vectorDrawingEngine', () => {
-  it('compiles all built-in demo blueprints (cat, boba, frog, ghost) cleanly with auto-fit centering', () => {
+  it('boosts washed-out pale pastel hex colors into rich high-contrast vibrant kid colors', () => {
+    const boostedPeach = boostToKidVibrantColor('#FED7AA');
+    const boostedBlue = boostToKidVibrantColor('#E0F2FE');
+    // Must darken & saturate pale pastels while leaving pure white and dark chocolate intact
+    expect(boostedPeach).not.toBe('#FED7AA');
+    expect(boostedBlue).not.toBe('#E0F2FE');
+    expect(boostToKidVibrantColor('#FFFFFF')).toBe('#FFFFFF');
+    expect(boostToKidVibrantColor('#3D1808')).toBe('#3D1808');
+  });
+
+  it('compiles all built-in demo blueprints (cat, boba, frog, ghost) cleanly with z-order occlusion and auto-fit', () => {
     for (const subject of ['cute cat', 'kawaii boba', 'happy frog', 'cute ghost']) {
       const bp = getDemoVectorBlueprint(subject);
       const compiled = compileVectorBlueprint(bp);
@@ -14,8 +25,8 @@ describe('vectorDrawingEngine', () => {
       expect(compiled.strokes.length).toBeGreaterThanOrEqual(5);
       expect(compiled.stageRanges[1].endIdx).toBeGreaterThan(0);
       expect(compiled.colorFills.length).toBeGreaterThan(0);
+      expect(compiled.strokes.some((s) => s.occludeClosed)).toBe(true);
 
-      // Verify auto-fit bounds stay cleanly inside [80..920] paper margin
       for (const s of compiled.strokes) {
         for (const p of s.points) {
           expect(p.x).toBeGreaterThanOrEqual(60);

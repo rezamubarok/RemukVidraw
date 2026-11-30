@@ -283,6 +283,7 @@ export function renderShortsFrame(
       liftAmount: Math.max(activeCursor.liftAmount, toolExitBlend),
       strokeAngleRad: activeCursor.angleRad,
       isColorMarker: activeCursor.isColorMarker,
+      markerColor: activeCursor.markerColor,
       scale: 1.05,
     });
   }

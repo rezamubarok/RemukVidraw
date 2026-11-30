@@ -13,8 +13,10 @@ export interface DrawHandOptions {
   liftAmount: number;
   /** Subtle dynamic micro-tilt following stroke direction */
   strokeAngleRad?: number;
-  /** false = Classic Artist Pencil (Steps 1-4), true = Pastel Pink Brush Marker (Step 5) */
+  /** false = Classic Artist Pencil (Steps 1-4), true = Vibrant Brush Marker (Step 5) */
   isColorMarker?: boolean;
+  /** Dynamic marker ink color matching the shape currently being colored in Step 5 */
+  markerColor?: string;
   /** Overall scale (calibrated for 1080x1920 vertical canvas) */
   scale?: number;
 }
@@ -29,6 +31,7 @@ export function drawPrecisionDrawingHand(
     liftAmount = 0,
     strokeAngleRad = 0,
     isColorMarker = false,
+    markerColor = '#FF2A85',
     scale = 1.0,
   } = opts;
 
@@ -140,7 +143,8 @@ export function drawPrecisionDrawingHand(
     ctx.strokeStyle = '#0F172A';
     ctx.stroke();
   } else {
-    // === SLEEK PASTEL PINK BRUSH MARKER (Step 5 Coloring Pass) ===
+    // === SLEEK DYNAMIC VIBRANT BRUSH MARKER (Step 5 Coloring Pass — matches current color!) ===
+    const inkCol = markerColor || '#FF2A85';
     // Felt brush nib locked at (0, 0)
     ctx.beginPath();
     ctx.moveTo(0, 0);
@@ -148,7 +152,7 @@ export function drawPrecisionDrawingHand(
     ctx.lineTo(22, 7.5);
     ctx.quadraticCurveTo(10, 8, 0, 0);
     ctx.closePath();
-    ctx.fillStyle = '#EC4899';
+    ctx.fillStyle = inkCol;
     ctx.fill();
     ctx.lineWidth = 3.2;
     ctx.strokeStyle = '#0F172A';
@@ -161,7 +165,7 @@ export function drawPrecisionDrawingHand(
     ctx.lineTo(54, 17);
     ctx.lineTo(21, 8);
     ctx.closePath();
-    ctx.fillStyle = '#F472B6';
+    ctx.fillStyle = inkCol;
     ctx.fill();
     ctx.lineWidth = 4;
     ctx.strokeStyle = '#0F172A';
@@ -177,9 +181,9 @@ export function drawPrecisionDrawingHand(
     ctx.fillStyle = '#E2E8F0';
     ctx.fillRect(55, 6, 162, 10);
 
-    // Vibrant pink color-code ring near grip
-    ctx.fillStyle = '#EC4899';
-    ctx.fillRect(68, -16, 22, 32);
+    // Vibrant dynamic color-code ring near grip
+    ctx.fillStyle = inkCol;
+    ctx.fillRect(68, -16, 24, 32);
 
     ctx.beginPath();
     ctx.roundRect(52, -18, 168, 36, 8);
@@ -187,10 +191,10 @@ export function drawPrecisionDrawingHand(
     ctx.strokeStyle = '#0F172A';
     ctx.stroke();
 
-    // End cap
+    // End cap matching ink color
     ctx.beginPath();
     ctx.roundRect(216, -17.5, 34, 35, [2, 12, 12, 2]);
-    ctx.fillStyle = '#EC4899';
+    ctx.fillStyle = inkCol;
     ctx.fill();
     ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
     ctx.fillRect(220, -13, 24, 7);
